@@ -111,6 +111,7 @@ export default function PlayPage() {
         durationMs: loadedSong.meta.durationMs,
         songOffsetMs: loadedSong.meta.offsetMs,
         deviceOffsetMs: offsetMs,
+        bpm: loadedSong.meta.bpm,
         status: nextStatus,
       });
     },

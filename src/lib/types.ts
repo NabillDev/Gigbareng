@@ -24,6 +24,7 @@ export interface SongMeta {
   artist: string;
   durationMs: number;
   offsetMs: number;
+  bpm?: number;
   parts: InstrumentPart[];
   hasBacking?: boolean;
   stemFiles?: Partial<Record<InstrumentPart, string>>;

@@ -70,7 +70,6 @@ const DRUM_PAD_NAMES = ["Snare", "Hi-hat", "Tom", "Cymbal"];
 const LOOKAHEAD_MS = 1850;
 const PAST_VISIBLE_MS = 220;
 const HUD_PUSH_INTERVAL_MS = 50;
-const BEAT_MS = 500; // 120 BPM guide grid for visual pulse clarity.
 
 export class NoteHighwayController {
   private canvas: HTMLCanvasElement;
@@ -87,6 +86,7 @@ export class NoteHighwayController {
   private songOffsetMs = 0;
   private deviceOffsetMs = 0;
   private durationMs = 48000;
+  private beatMs = 500;
   private status: GameStatus = "idle";
 
   private scoreState: ScoreState = createInitialScoreState();
@@ -139,6 +139,7 @@ export class NoteHighwayController {
     durationMs: number;
     songOffsetMs: number;
     deviceOffsetMs: number;
+    bpm?: number;
     status?: GameStatus;
   }): void {
     this.activePart = params.part;
@@ -147,6 +148,7 @@ export class NoteHighwayController {
     this.durationMs = params.durationMs;
     this.songOffsetMs = params.songOffsetMs;
     this.deviceOffsetMs = params.deviceOffsetMs;
+    this.beatMs = params.bpm && params.bpm > 0 ? 60000 / params.bpm : 500;
     this.notes = params.notes.map((n) => ({
       ...n,
       durationMs: params.layout === "drums" ? 0 : n.durationMs,
@@ -509,12 +511,12 @@ export class NoteHighwayController {
     }
 
     // Beat guide lines
-    const firstBeat = Math.floor((songTimeMs - PAST_VISIBLE_MS) / BEAT_MS) * BEAT_MS;
-    for (let beatMs = firstBeat; beatMs <= songTimeMs + LOOKAHEAD_MS; beatMs += BEAT_MS) {
+    const firstBeat = Math.floor((songTimeMs - PAST_VISIBLE_MS) / this.beatMs) * this.beatMs;
+    for (let beatMs = firstBeat; beatMs <= songTimeMs + LOOKAHEAD_MS; beatMs += this.beatMs) {
       if (beatMs < 0) continue;
       const y = this.timeToY(beatMs, songTimeMs, hitY);
       if (y < 0 || y > hitY + 12) continue;
-      const isBarLine = Math.round(beatMs / BEAT_MS) % 4 === 0;
+      const isBarLine = Math.round(beatMs / this.beatMs) % 4 === 0;
       ctx.strokeStyle = isBarLine
         ? "rgba(244, 239, 230, 0.18)"
         : "rgba(244, 239, 230, 0.06)";

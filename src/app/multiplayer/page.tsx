@@ -160,6 +160,7 @@ export default function MultiplayerPage() {
         durationMs: loadedSong.meta.durationMs,
         songOffsetMs: loadedSong.meta.offsetMs,
         deviceOffsetMs: offset,
+        bpm: loadedSong.meta.bpm,
         status: "ready",
       });
 

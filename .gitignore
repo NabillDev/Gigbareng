@@ -6,6 +6,8 @@ storage/
 stem-separator/jobs/
 stem-separator/.venv/
 stem-separator/__pycache__/
+__pycache__/
+*.pyc
 .env
 *.log
 .DS_Store
