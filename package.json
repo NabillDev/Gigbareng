@@ -5,16 +5,19 @@
   "type": "module",
   "scripts": {
     "dev": "next dev",
+    "dev:server": "node server/index.ts",
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/lib/scoring.test.ts",
+    "test": "node --test src/lib/scoring.test.ts src/lib/room.test.ts",
     "generate:demo": "python3 scripts/generate-demo-song.py"
   },
   "dependencies": {
     "next": "^15.3.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4"
   },
   "devDependencies": {
     "@types/node": "^22.15.0",

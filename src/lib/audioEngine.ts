@@ -97,39 +97,60 @@ export class BandAudioEngine {
     this.maxBufferDurationSec = maxDur;
   }
 
-  async startAll(startLeadSec = 0.35): Promise<number> {
+  async startAll(
+    startLeadSec = 0.35,
+    initiallyMutedParts?: ReadonlySet<InstrumentPart>,
+  ): Promise<number> {
     const ctx = await this.resume();
+    return this.startAllAt(
+      ctx.currentTime + Math.max(0.08, startLeadSec),
+      0,
+      initiallyMutedParts,
+    );
+  }
+
+  /**
+   * Schedule every stem at one exact AudioContext.currentTime timestamp.
+   * When initialOffsetSec > 0, seeks forward so late arrivals stay in sync.
+   */
+  startAllAt(
+    scheduledAudioTimeSec: number,
+    initialOffsetSec = 0,
+    initiallyMutedParts?: ReadonlySet<InstrumentPart>,
+  ): number {
     this.stop();
 
-    if (!this.masterGain || this.buffers.size === 0) {
+    if (!this.ctx || !this.masterGain || this.buffers.size === 0) {
       throw new Error("Stems are not loaded yet.");
     }
 
-    // One shared AudioContext timestamp locks every stem in sample-accurate sync.
-    const sharedStart = ctx.currentTime + Math.max(0.08, startLeadSec);
-    this.startAudioTimeSec = sharedStart;
+    const safeStart = Math.max(this.ctx.currentTime + 0.02, scheduledAudioTimeSec);
+    const safeOffset = Math.max(0, initialOffsetSec);
+    this.startAudioTimeSec = safeStart - safeOffset;
     this.playing = true;
 
     for (const [part, buffer] of this.buffers.entries()) {
-      const source = ctx.createBufferSource();
-      const gain = ctx.createGain();
+      const source = this.ctx.createBufferSource();
+      const gain = this.ctx.createGain();
       source.buffer = buffer;
-      gain.gain.setValueAtTime(1, sharedStart);
+      gain.gain.setValueAtTime(initiallyMutedParts?.has(part) ? 0 : 1, safeStart);
       source.connect(gain);
       gain.connect(this.masterGain);
-      source.start(sharedStart);
+      if (safeOffset < buffer.duration) {
+        source.start(safeStart, safeOffset);
+      }
       this.activeStems.set(part, { source, gain });
     }
 
-    if (this.backingBuffer) {
-      const backingSource = ctx.createBufferSource();
+    if (this.backingBuffer && safeOffset < this.backingBuffer.duration) {
+      const backingSource = this.ctx.createBufferSource();
       backingSource.buffer = this.backingBuffer;
       backingSource.connect(this.masterGain);
-      backingSource.start(sharedStart);
+      backingSource.start(safeStart, safeOffset);
       this.backingNode = backingSource;
     }
 
-    return sharedStart;
+    return safeStart;
   }
 
   setPartMuted(part: InstrumentPart, muted: boolean): void {

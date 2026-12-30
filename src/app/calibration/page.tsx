@@ -173,6 +173,9 @@ export default function CalibrationPage() {
             <Link href="/" className="nav-link">
               Solo Play
             </Link>
+            <Link href="/multiplayer" className="nav-link">
+              Multiplayer
+            </Link>
             <Link href="/controls" className="nav-link">
               Controls
             </Link>

@@ -2,11 +2,19 @@
 
 import { PART_LABELS, type PartResult } from "@/lib/types";
 
+type ResultDisplayRow = PartResult & {
+  nickname?: string;
+};
+
 interface ResultsViewProps {
   songTitle: string;
-  results: PartResult[];
+  results: ResultDisplayRow[];
   onPlayAgain: () => void;
   onChangePart: () => void;
+  primaryLabel?: string;
+  secondaryLabel?: string;
+  footnote?: string;
+  hidePrimary?: boolean;
 }
 
 export function ResultsView({
@@ -14,6 +22,10 @@ export function ResultsView({
   results,
   onPlayAgain,
   onChangePart,
+  primaryLabel = "Play Again",
+  secondaryLabel = "Back to Song Setup",
+  footnote = "BOT rows reflect a 100% Perfect simulated run on each unclaimed chart.",
+  hidePrimary = false,
 }: ResultsViewProps) {
   const bandTotal = results.reduce((sum, r) => sum + r.score, 0);
   const myResult = results.find((r) => r.role === "you");
@@ -62,7 +74,7 @@ export function ResultsView({
                       r.role === "you" ? "role-tag-you" : "role-tag-bot"
                     }`}
                   >
-                    {r.role === "you" ? "YOU" : "BOT"}
+                    {r.nickname ?? (r.role === "you" ? "YOU" : "BOT")}
                   </span>
                 </td>
                 <td className="num tabular">{r.score.toLocaleString()}</td>
@@ -77,16 +89,16 @@ export function ResultsView({
         </table>
       </div>
 
-      <p className="part-note">
-        BOT rows reflect a 100% Perfect simulated run on each unclaimed chart.
-      </p>
+      <p className="part-note">{footnote}</p>
 
       <div className="results-actions">
-        <button type="button" className="btn btn-primary" onClick={onPlayAgain}>
-          Play Again
-        </button>
+        {!hidePrimary && (
+          <button type="button" className="btn btn-primary" onClick={onPlayAgain}>
+            {primaryLabel}
+          </button>
+        )}
         <button type="button" className="btn btn-secondary" onClick={onChangePart}>
-          Back to Song Setup
+          {secondaryLabel}
         </button>
       </div>
     </section>

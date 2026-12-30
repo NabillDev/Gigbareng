@@ -268,6 +268,9 @@ export default function PlayPage() {
             <Link href="/" className="nav-link" aria-current="page">
               Solo Play
             </Link>
+            <Link href="/multiplayer" className="nav-link">
+              Multiplayer
+            </Link>
             <Link href="/controls" className="nav-link">
               Controls
             </Link>

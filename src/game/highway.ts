@@ -44,6 +44,7 @@ interface HighwayOptions {
   audioEngine: BandAudioEngine;
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onSongEnd: (snapshot: HudSnapshot) => void;
+  onLiveUpdate?: (snapshot: HudSnapshot) => void;
 }
 
 const MELODIC_COLORS = ["#E85D2A", "#E6A82E", "#4EA87E", "#4C92D4", "#C968A2"];
@@ -77,6 +78,7 @@ export class NoteHighwayController {
   private audioEngine: BandAudioEngine;
   private onHudUpdate: (snapshot: HudSnapshot) => void;
   private onSongEnd: (snapshot: HudSnapshot) => void;
+  private onLiveUpdate?: (snapshot: HudSnapshot) => void;
 
   private notes: RuntimeNote[] = [];
   private activePart: InstrumentPart = "lead";
@@ -114,6 +116,7 @@ export class NoteHighwayController {
     this.audioEngine = options.audioEngine;
     this.onHudUpdate = options.onHudUpdate;
     this.onSongEnd = options.onSongEnd;
+    this.onLiveUpdate = options.onLiveUpdate;
 
     this.handleKeyDown = this.handleKeyDown.bind(this);
     this.handleKeyUp = this.handleKeyUp.bind(this);
@@ -186,6 +189,7 @@ export class NoteHighwayController {
     }
     this.pressedLanes.clear();
     this.activeHolds.clear();
+    this.bursts = [];
     this.status = nextStatus;
     this.renderFrame(0);
     this.pushHud(0, true);
@@ -430,7 +434,11 @@ export class NoteHighwayController {
     const now = performance.now();
     if (!force && now - this.lastHudPushPerfMs < HUD_PUSH_INTERVAL_MS) return;
     this.lastHudPushPerfMs = now;
-    this.onHudUpdate(this.buildSnapshot(songTimeMs));
+    const snap = this.buildSnapshot(songTimeMs);
+    this.onHudUpdate(snap);
+    if (this.status === "playing") {
+      this.onLiveUpdate?.(snap);
+    }
   }
 
   private updateSize(): void {
@@ -702,9 +710,12 @@ export class NoteHighwayController {
     }
 
     // Active hit bursts
-    this.bursts = this.bursts.filter((b) => songTimeMs - b.bornTimeMs < 240);
+    this.bursts = this.bursts.filter((b) => {
+      const elapsed = songTimeMs - b.bornTimeMs;
+      return elapsed >= 0 && elapsed < 240;
+    });
     for (const burst of this.bursts) {
-      const age = (songTimeMs - burst.bornTimeMs) / 240;
+      const age = Math.min(1, Math.max(0, (songTimeMs - burst.bornTimeMs) / 240));
       const stroke =
         burst.judgment === "perfect"
           ? `rgba(244, 239, 230, ${1 - age})`
@@ -712,15 +723,20 @@ export class NoteHighwayController {
             ? `rgba(230, 168, 46, ${1 - age})`
             : `rgba(216, 76, 62, ${1 - age})`;
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3 * (1 - age * 0.6);
+      ctx.lineWidth = Math.max(0.5, 3 * (1 - age * 0.6));
 
       if (isDrums && burst.lane === 0) {
         const inset = age * 12;
-        ctx.strokeRect(trackX + 6 + inset, hitY - 8 - age * 6, trackW - 12 - inset * 2, 16 + age * 12);
+        ctx.strokeRect(
+          trackX + 6 + inset,
+          hitY - 8 - age * 6,
+          Math.max(4, trackW - 12 - inset * 2),
+          Math.max(4, 16 + age * 12),
+        );
       } else {
         const col = isDrums ? burst.lane - 1 : burst.lane;
         const cx = trackX + col * colW + colW / 2;
-        const radius = 16 + age * 28;
+        const radius = Math.max(1, 16 + age * 28);
         ctx.beginPath();
         ctx.arc(cx, hitY, radius, 0, Math.PI * 2);
         ctx.stroke();
@@ -768,6 +784,20 @@ export class NoteHighwayController {
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(`${this.activePart.toUpperCase()} STEM MUTED`, w / 2, 33);
+    }
+
+    if (this.status === "playing" && songTimeMs < 0) {
+      const countdownSec = Math.ceil(-songTimeMs / 1000);
+      ctx.fillStyle = "rgba(18, 16, 14, 0.72)";
+      ctx.fillRect(trackX, hitY - 178, trackW, 74);
+      ctx.fillStyle = "#F4EFE6";
+      ctx.font = '800 34px "Archivo", system-ui, sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(`${countdownSec}`, w / 2, hitY - 144);
+      ctx.fillStyle = "#C7BEB2";
+      ctx.font = '500 12px "Overpass Mono", ui-monospace, monospace';
+      ctx.fillText("Get ready", w / 2, hitY - 115);
     }
 
     if (this.status === "ready" || this.status === "idle") {

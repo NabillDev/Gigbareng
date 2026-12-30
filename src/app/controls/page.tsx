@@ -115,6 +115,9 @@ export default function ControlsPage() {
             <Link href="/" className="nav-link">
               Solo Play
             </Link>
+            <Link href="/multiplayer" className="nav-link">
+              Multiplayer
+            </Link>
             <Link href="/controls" className="nav-link" aria-current="page">
               Controls
             </Link>

@@ -1,0 +1,897 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Socket } from "socket.io-client";
+import { ResultsView } from "@/components/ResultsView";
+import { NoteHighwayController } from "@/game/highway";
+import { BandAudioEngine } from "@/lib/audioEngine";
+import { loadAudioOffsetMs } from "@/lib/calibration";
+import type { ClockEstimate } from "@/lib/clockSync";
+import {
+  cloneDefaultKeyBindings,
+  formatKeyLabel,
+  loadKeyBindings,
+} from "@/lib/keybindings";
+import type {
+  LiveScorePayload,
+  RoomActionResult,
+  RoomPlayer,
+  RoomState,
+} from "@/lib/roomTypes";
+import { createRealtimeSocket, runClockSync } from "@/lib/socketClient";
+import { getSongEntry, SONG_CATALOG } from "@/lib/songs";
+import { loadSongPackage } from "@/lib/songLoader";
+import {
+  getControlLayoutForPart,
+  type HudSnapshot,
+  type InstrumentPart,
+  type KeyBindings,
+  type LoadedSong,
+  PART_LABELS,
+} from "@/lib/types";
+
+const INITIAL_HUD: HudSnapshot = {
+  status: "ready",
+  score: 0,
+  combo: 0,
+  multiplier: 1,
+  maxCombo: 0,
+  perfect: 0,
+  good: 0,
+  miss: 0,
+  accuracy: 0,
+  lastJudgment: null,
+  lastJudgmentDeltaMs: null,
+  lastJudgmentSeq: 0,
+  isPartMuted: false,
+  songTimeMs: 0,
+  durationMs: 0,
+  progress: 0,
+};
+
+function formatClock(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export default function MultiplayerPage() {
+  const socketRef = useRef<Socket | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const audioRef = useRef<BandAudioEngine | null>(null);
+  const highwayRef = useRef<NoteHighwayController | null>(null);
+  const loadedSongRef = useRef<LoadedSong | null>(null);
+  const roomRef = useRef<RoomState | null>(null);
+  const myIdRef = useRef<string | null>(null);
+  const clockOffsetRef = useRef<number>(0);
+  const lastLiveEmitMsRef = useRef<number>(0);
+  const lastSentMutedRef = useRef<boolean>(false);
+  const pendingStartRef = useRef<{ startAtServerMs: number; songId: string } | null>(null);
+
+  const [connected, setConnected] = useState(false);
+  const [myId, setMyId] = useState<string | null>(null);
+  const [nickname, setNickname] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [room, setRoom] = useState<RoomState | null>(null);
+  const [clockEstimate, setClockEstimate] = useState<ClockEstimate | null>(null);
+  const [loadingSong, setLoadingSong] = useState(false);
+  const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
+  const [loadedSongId, setLoadedSongId] = useState<string | null>(null);
+  const [deviceOffsetMs, setDeviceOffsetMs] = useState(0);
+  const [keyBindings, setKeyBindings] = useState<KeyBindings>(() =>
+    cloneDefaultKeyBindings(),
+  );
+  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [waitingResults, setWaitingResults] = useState(false);
+
+  roomRef.current = room;
+  myIdRef.current = myId;
+
+  const ensureAudio = useCallback(() => {
+    if (!audioRef.current) {
+      audioRef.current = new BandAudioEngine();
+    }
+    return audioRef.current;
+  }, []);
+
+  const syncTeammateMutes = useCallback((nextRoom: RoomState) => {
+    const audio = audioRef.current;
+    if (!audio || nextRoom.phase !== "playing") return;
+    const entry = getSongEntry(nextRoom.songId);
+    if (!entry) return;
+    for (const part of entry.parts) {
+      const occupant = nextRoom.players.find((p) => p.part === part);
+      if (occupant?.id === myIdRef.current) continue;
+      if (!occupant) {
+        audio.setPartMuted(part, !nextRoom.addBotsForMissingParts);
+      } else if (occupant.isBot) {
+        audio.setPartMuted(part, false);
+      } else {
+        audio.setPartMuted(part, occupant.isMuted);
+      }
+    }
+  }, []);
+
+  const startSynchronizedSong = useCallback(
+    async (startAtServerMs: number, songId: string) => {
+      const audio = ensureAudio();
+      const currentRoom = roomRef.current;
+      const loadedSong = loadedSongRef.current;
+      const me = currentRoom?.players.find((p) => p.id === myIdRef.current);
+      if (!currentRoom || !loadedSong || loadedSong.meta.id !== songId || !me?.part) {
+        setErrorMsg("Song assets were not ready when the host started.");
+        return;
+      }
+
+      const chart = loadedSong.charts[me.part];
+      if (!chart) {
+        setErrorMsg(`Missing chart for ${PART_LABELS[me.part]}.`);
+        return;
+      }
+
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+
+      const offset = loadAudioOffsetMs();
+      const bindings = loadKeyBindings();
+      setDeviceOffsetMs(offset);
+      setKeyBindings(bindings);
+      setWaitingResults(false);
+      lastSentMutedRef.current = false;
+
+      const controller = highwayRef.current;
+      if (!controller) return;
+      const layout = getControlLayoutForPart(me.part);
+      controller.configure({
+        part: me.part,
+        layout,
+        bindings: bindings[layout],
+        notes: chart.notes,
+        durationMs: loadedSong.meta.durationMs,
+        songOffsetMs: loadedSong.meta.offsetMs,
+        deviceOffsetMs: offset,
+        status: "ready",
+      });
+
+      const mutedAtStart = new Set<InstrumentPart>();
+      if (!currentRoom.addBotsForMissingParts) {
+        for (const p of loadedSong.meta.parts) {
+          if (!currentRoom.players.some((pl) => pl.part === p)) {
+            mutedAtStart.add(p);
+          }
+        }
+      }
+
+      try {
+        const ctx = await audio.resume();
+        const estimatedServerNowMs = performance.now() + clockOffsetRef.current;
+        const deltaSec = (startAtServerMs - estimatedServerNowMs) / 1000;
+        const scheduledAudioTimeSec =
+          deltaSec >= 0 ? ctx.currentTime + deltaSec : ctx.currentTime + 0.05;
+        const lateOffsetSec = deltaSec < 0 ? -deltaSec : 0;
+
+        audio.startAllAt(scheduledAudioTimeSec, lateOffsetSec, mutedAtStart);
+        controller.start();
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error
+            ? err.message
+            : "Could not start synchronized audio playback.",
+        );
+      }
+    },
+    [ensureAudio],
+  );
+
+  // Connect Socket.IO client once.
+  useEffect(() => {
+    setDeviceOffsetMs(loadAudioOffsetMs());
+    setKeyBindings(loadKeyBindings());
+
+    const socket = createRealtimeSocket();
+    socketRef.current = socket;
+
+    socket.on("connect", () => {
+      setConnected(true);
+      setMyId(socket.id ?? null);
+      setErrorMsg(null);
+      void runClockSync(socket, 8).then((estimate) => {
+        if (estimate) {
+          clockOffsetRef.current = estimate.offsetMs;
+          setClockEstimate(estimate);
+        }
+      });
+    });
+
+    socket.on("disconnect", () => {
+      setConnected(false);
+    });
+
+    socket.on("connect_error", () => {
+      setConnected(false);
+      setErrorMsg("Cannot reach the BandRoom realtime server on port 4001.");
+    });
+
+    socket.on("room:state", (nextRoom: RoomState) => {
+      setRoom(nextRoom);
+      syncTeammateMutes(nextRoom);
+      if (nextRoom.phase !== "playing") {
+        setWaitingResults(false);
+        audioRef.current?.stop();
+        highwayRef.current?.stop("ready");
+      }
+    });
+
+    socket.on("game:player-progress", (updatedPlayer: RoomPlayer) => {
+      setRoom((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          players: prev.players.map((p) =>
+            p.id === updatedPlayer.id ? updatedPlayer : p,
+          ),
+        };
+      });
+      if (updatedPlayer.id !== myIdRef.current && updatedPlayer.part && !updatedPlayer.isBot) {
+        audioRef.current?.setPartMuted(updatedPlayer.part, updatedPlayer.isMuted);
+      }
+    });
+
+    socket.on(
+      "game:start",
+      (payload: { startAtServerMs: number; songId: string }) => {
+        pendingStartRef.current = payload;
+        if (highwayRef.current) {
+          const next = pendingStartRef.current;
+          pendingStartRef.current = null;
+          void startSynchronizedSong(next.startAtServerMs, next.songId);
+        }
+      },
+    );
+
+    return () => {
+      socket.disconnect();
+      socketRef.current = null;
+      highwayRef.current?.destroy();
+      highwayRef.current = null;
+      audioRef.current?.dispose();
+      audioRef.current = null;
+    };
+  }, [startSynchronizedSong, syncTeammateMutes]);
+
+  // Mount/unmount canvas highway when entering/leaving playing phase.
+  useEffect(() => {
+    if (room?.phase !== "playing" || !canvasRef.current) {
+      return;
+    }
+    const audio = ensureAudio();
+    const controller = new NoteHighwayController({
+      canvas: canvasRef.current,
+      audioEngine: audio,
+      onHudUpdate: (snapshot) => {
+        setHud(snapshot);
+      },
+      onLiveUpdate: (snapshot) => {
+        const now = performance.now();
+        const mutedChanged = snapshot.isPartMuted !== lastSentMutedRef.current;
+        if (!mutedChanged && now - lastLiveEmitMsRef.current < 120) return;
+        lastLiveEmitMsRef.current = now;
+        lastSentMutedRef.current = snapshot.isPartMuted;
+        const payload: LiveScorePayload = {
+          score: snapshot.score,
+          combo: snapshot.combo,
+          multiplier: snapshot.multiplier,
+          maxCombo: snapshot.maxCombo,
+          perfect: snapshot.perfect,
+          good: snapshot.good,
+          miss: snapshot.miss,
+          accuracy: snapshot.accuracy,
+          isMuted: snapshot.isPartMuted,
+        };
+        socketRef.current?.emit("game:progress", payload);
+      },
+      onSongEnd: (snapshot) => {
+        setHud(snapshot);
+        setWaitingResults(true);
+        const payload: LiveScorePayload = {
+          score: snapshot.score,
+          combo: snapshot.combo,
+          multiplier: snapshot.multiplier,
+          maxCombo: snapshot.maxCombo,
+          perfect: snapshot.perfect,
+          good: snapshot.good,
+          miss: snapshot.miss,
+          accuracy: snapshot.accuracy,
+          isMuted: false,
+        };
+        socketRef.current?.emit("game:finish", payload);
+      },
+    });
+    highwayRef.current = controller;
+
+    if (pendingStartRef.current) {
+      const next = pendingStartRef.current;
+      pendingStartRef.current = null;
+      void startSynchronizedSong(next.startAtServerMs, next.songId);
+    }
+
+    return () => {
+      controller.destroy();
+      if (highwayRef.current === controller) {
+        highwayRef.current = null;
+      }
+    };
+  }, [room?.phase, ensureAudio, startSynchronizedSong]);
+
+  // Preload and decode stems whenever the room song changes.
+  useEffect(() => {
+    const songId = room?.songId;
+    if (!songId || loadedSongId === songId) return;
+    const entry = getSongEntry(songId);
+    if (!entry) return;
+
+    let cancelled = false;
+    async function loadAssets() {
+      setLoadingSong(true);
+      setErrorMsg(null);
+      socketRef.current?.emit("room:assets-loaded", { loaded: false });
+      try {
+        const pkg = await loadSongPackage(entry!.basePath);
+        if (cancelled) return;
+        setLoadProgress({ loaded: 0, total: pkg.meta.parts.length });
+        await ensureAudio().preloadSong(pkg.meta, entry!.basePath, (loaded, total) => {
+          if (!cancelled) setLoadProgress({ loaded, total });
+        });
+        if (cancelled) return;
+        loadedSongRef.current = pkg;
+        setLoadedSongId(entry!.id);
+        socketRef.current?.emit("room:assets-loaded", { loaded: true });
+      } catch (err) {
+        if (cancelled) return;
+        setErrorMsg(
+          err instanceof Error ? err.message : "Failed to decode song stems.",
+        );
+      } finally {
+        if (!cancelled) setLoadingSong(false);
+      }
+    }
+    void loadAssets();
+    return () => {
+      cancelled = true;
+    };
+  }, [room?.songId, loadedSongId, ensureAudio]);
+
+  const emitAck = <T,>(
+    event: string,
+    payload: unknown,
+    onSuccess?: (res: T) => void,
+  ) => {
+    setErrorMsg(null);
+    const socket = socketRef.current;
+    if (!socket || !socket.connected) {
+      setErrorMsg("Not connected to the realtime server.");
+      return;
+    }
+    socket.emit(event, payload, (res: RoomActionResult & T) => {
+      if (res && !res.ok) {
+        setErrorMsg(res.error ?? "Action failed.");
+        return;
+      }
+      onSuccess?.(res);
+    });
+  };
+
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    emitAck("room:create", { nickname });
+  };
+
+  const handleJoin = (e: React.FormEvent) => {
+    e.preventDefault();
+    emitAck("room:join", { code: joinCode, nickname });
+  };
+
+  const handleLeave = () => {
+    audioRef.current?.stop();
+    highwayRef.current?.stop("ready");
+    socketRef.current?.emit("room:leave");
+    setRoom(null);
+    setErrorMsg(null);
+    setWaitingResults(false);
+  };
+
+  const handleCopyCode = async () => {
+    if (!room) return;
+    try {
+      await navigator.clipboard.writeText(room.code);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1600);
+    } catch {
+      setCopiedCode(false);
+    }
+  };
+
+  const handleResyncClock = async () => {
+    const socket = socketRef.current;
+    if (!socket || !socket.connected) return;
+    const estimate = await runClockSync(socket, 8);
+    if (estimate) {
+      clockOffsetRef.current = estimate.offsetMs;
+      setClockEstimate(estimate);
+    }
+  };
+
+  const me = room?.players.find((p) => p.id === myId) ?? null;
+  const isHost = Boolean(room && myId && room.hostId === myId);
+  const currentSong = room ? getSongEntry(room.songId) : undefined;
+  const connectedPlayers = room?.players.filter((p) => p.connected) ?? [];
+
+  let startBlockReason: string | null = null;
+  if (room) {
+    if (connectedPlayers.some((p) => !p.part)) {
+      startBlockReason = "Every player needs to claim a part.";
+    } else if (connectedPlayers.some((p) => !p.assetsLoaded)) {
+      startBlockReason = "Waiting for all players to finish loading stems.";
+    } else if (connectedPlayers.some((p) => !p.ready)) {
+      startBlockReason = "Waiting for all players to mark Ready.";
+    }
+  }
+
+  return (
+    <div className="shell">
+      <header className="topbar">
+        <div className="topbar-inner">
+          <Link href="/" className="brand">
+            <span className="brand-mark" aria-hidden="true" />
+            <span>BandRoom</span>
+          </Link>
+          <nav className="nav" aria-label="Main navigation">
+            <Link href="/" className="nav-link">
+              Solo Play
+            </Link>
+            <Link href="/multiplayer" className="nav-link" aria-current="page">
+              Multiplayer
+            </Link>
+            <Link href="/controls" className="nav-link">
+              Controls
+            </Link>
+            <Link href="/calibration" className="nav-link">
+              Calibration
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      {!room && (
+        <main className="cal-main">
+          <section className="cal-head">
+            <h1>Multiplayer rooms</h1>
+            <p>
+              Create a room or join with a 6-character code. Up to 5 players pick
+              unique instruments and play the same song in sync using local stems.
+            </p>
+          </section>
+
+          <div className="mp-status-bar mono">
+            <span>
+              Server: {connected ? "Connected" : "Disconnected"}
+            </span>
+            <span>
+              {clockEstimate
+                ? `Clock RTT: ${clockEstimate.minRttMs} ms`
+                : "Clock sync pending"}
+            </span>
+          </div>
+
+          {errorMsg && (
+            <div className="state-banner state-banner-error" role="alert">
+              {errorMsg}
+            </div>
+          )}
+
+          <section className="cal-panel">
+            <label htmlFor="mp-nickname" className="section-label">
+              Nickname
+            </label>
+            <input
+              id="mp-nickname"
+              type="text"
+              className="text-input"
+              placeholder="Your band nickname"
+              maxLength={20}
+              value={nickname}
+              onChange={(e) => setNickname(e.target.value)}
+            />
+          </section>
+
+          <div className="mp-entry-grid">
+            <form className="mp-entry-card" onSubmit={handleCreate}>
+              <h2>Host a room</h2>
+              <p className="part-note">
+                Creates a new 6-character room code where you pick the song and
+                start playback.
+              </p>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!connected || !nickname.trim()}
+              >
+                Create Room
+              </button>
+            </form>
+
+            <form className="mp-entry-card" onSubmit={handleJoin}>
+              <h2>Join a room</h2>
+              <label htmlFor="mp-code" className="section-label">
+                6-character room code
+              </label>
+              <input
+                id="mp-code"
+                type="text"
+                className="text-input mono"
+                placeholder="ABC123"
+                maxLength={6}
+                value={joinCode}
+                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
+              />
+              <button
+                type="submit"
+                className="btn btn-secondary"
+                disabled={!connected || !nickname.trim() || joinCode.trim().length !== 6}
+              >
+                Join Room
+              </button>
+            </form>
+          </div>
+        </main>
+      )}
+
+      {room && room.phase === "lobby" && (
+        <main className="cal-main">
+          <section className="mp-lobby-head">
+            <div>
+              <h1>Room {room.code}</h1>
+              <p className="song-meta">
+                {connectedPlayers.length} / 5 players connected
+                {clockEstimate ? ` | Clock RTT ${clockEstimate.minRttMs} ms` : ""}
+              </p>
+            </div>
+            <div className="cal-actions">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleCopyCode()}
+              >
+                {copiedCode ? "Copied" : "Copy Code"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => void handleResyncClock()}
+              >
+                Sync Clock
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={handleLeave}
+              >
+                Leave Room
+              </button>
+            </div>
+          </section>
+
+          {errorMsg && (
+            <div className="state-banner state-banner-error" role="alert">
+              {errorMsg}
+            </div>
+          )}
+
+          {loadingSong && (
+            <div className="state-banner" role="status" aria-live="polite">
+              Decoding stems ({loadProgress.loaded} of {loadProgress.total})
+            </div>
+          )}
+
+          <section className="cal-panel">
+            <div className="panel-head-row">
+              <div>
+                <h2>Song & bots</h2>
+                <p className="part-note">
+                  {currentSong
+                    ? `${currentSong.title} (${currentSong.artist})`
+                    : room.songId}
+                </p>
+              </div>
+              {isHost && (
+                <select
+                  aria-label="Select song"
+                  className="text-input mp-song-select"
+                  value={room.songId}
+                  onChange={(e) =>
+                    emitAck("room:set-song", { songId: e.target.value })
+                  }
+                >
+                  {SONG_CATALOG.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            <label className="toggle-row" htmlFor="add-bots-toggle">
+              <input
+                id="add-bots-toggle"
+                type="checkbox"
+                checked={room.addBotsForMissingParts}
+                disabled={!isHost}
+                onChange={(e) =>
+                  emitAck("room:set-add-bots", { enabled: e.target.checked })
+                }
+              />
+              <span>Add bots for missing parts</span>
+            </label>
+          </section>
+
+          <section className="cal-panel">
+            <h2>Pick your part</h2>
+            <div className="mp-part-grid">
+              {(currentSong?.parts ?? []).map((part) => {
+                const owner = room.players.find(
+                  (p) => p.connected && p.part === part,
+                );
+                const isMine = owner?.id === myId;
+                const takenByOther = Boolean(owner && !isMine);
+                return (
+                  <button
+                    key={part}
+                    type="button"
+                    className={`part-btn mp-part-card ${isMine ? "mp-part-mine" : ""}`}
+                    aria-pressed={isMine}
+                    disabled={takenByOther}
+                    onClick={() =>
+                      emitAck("room:claim-part", { part: isMine ? null : part })
+                    }
+                  >
+                    <span className="mp-part-title">{PART_LABELS[part]}</span>
+                    <span className="mp-part-owner mono">
+                      {isMine
+                        ? "YOU"
+                        : owner
+                          ? owner.nickname
+                          : room.addBotsForMissingParts
+                            ? "BOT"
+                            : "OPEN"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="cal-panel">
+            <h2>Players</h2>
+            <div className="bind-list">
+              {connectedPlayers.map((p) => (
+                <div key={p.id} className="bind-row">
+                  <span className="stem-name">
+                    <strong>{p.nickname}</strong>
+                    {p.id === room.hostId && (
+                      <span className="stem-role mono">HOST</span>
+                    )}
+                    {p.id === myId && (
+                      <span className="stem-role stem-role-you mono">YOU</span>
+                    )}
+                    <span className="song-meta">
+                      {p.part ? PART_LABELS[p.part] : "No part"}
+                    </span>
+                  </span>
+                  <span className="mp-player-flags mono">
+                    <span className={p.assetsLoaded ? "stem-state-live" : ""}>
+                      {p.assetsLoaded ? "LOADED" : "LOADING"}
+                    </span>
+                    <span className={p.ready ? "stem-state-live" : ""}>
+                      {p.ready ? "READY" : "WAITING"}
+                    </span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <div className="cal-actions">
+            <button
+              type="button"
+              className={`btn ${me?.ready ? "btn-secondary" : "btn-primary"}`}
+              disabled={!me?.part}
+              onClick={() => emitAck("room:set-ready", { ready: !me?.ready })}
+            >
+              {me?.ready ? "Cancel Ready" : "Ready"}
+            </button>
+
+            {isHost && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={Boolean(startBlockReason)}
+                onClick={() => emitAck("room:start", undefined)}
+              >
+                Start Song
+              </button>
+            )}
+
+            {isHost && startBlockReason && (
+              <span className="song-meta">{startBlockReason}</span>
+            )}
+          </div>
+        </main>
+      )}
+
+      {room && room.phase === "playing" && (
+        <main className="stage-main">
+          <aside className="console-col" aria-label="Live band status">
+            <div className="song-head">
+              <h1>{currentSong?.title ?? room.songId}</h1>
+              <p className="song-meta mono">Room {room.code}</p>
+            </div>
+
+            <section className="hud-strip" aria-label="Your score">
+              <div className="hud-primary">
+                <span className="hud-label">Your score</span>
+                <span className="hud-score tabular">
+                  {hud.score.toLocaleString()}
+                </span>
+              </div>
+              <div>
+                <span className="hud-label">Combo</span>
+                <span className="hud-value tabular">{hud.combo}</span>
+              </div>
+              <div>
+                <span className="hud-label">Multiplier</span>
+                <span className="hud-value tabular">x{hud.multiplier}</span>
+              </div>
+              <div className="hud-primary hud-counts tabular">
+                <span>
+                  Perfect <strong>{hud.perfect}</strong>
+                </span>
+                <span>
+                  Good <strong>{hud.good}</strong>
+                </span>
+                <span>
+                  Miss <strong>{hud.miss}</strong>
+                </span>
+              </div>
+            </section>
+
+            <section aria-label="Teammates">
+              <span className="section-label">Band live scores</span>
+              <div className="stem-list">
+                {(currentSong?.parts ?? []).map((part) => {
+                  const occupant = room.players.find((p) => p.part === part);
+                  const isMine = occupant?.id === myId;
+                  const muted = isMine
+                    ? hud.isPartMuted
+                    : occupant
+                      ? occupant.isBot
+                        ? false
+                        : occupant.isMuted
+                      : !room.addBotsForMissingParts;
+                  const label = occupant
+                    ? occupant.isBot
+                      ? `${occupant.nickname} (BOT)`
+                      : occupant.nickname
+                    : room.addBotsForMissingParts
+                      ? "BOT"
+                      : "EMPTY";
+                  return (
+                    <div
+                      key={part}
+                      className={`stem-row mp-live-row ${
+                        isMine ? "stem-row-active" : ""
+                      } ${muted ? "stem-row-muted" : ""}`}
+                    >
+                      <div className="mp-live-top">
+                        <span className="stem-name">
+                          <strong>{PART_LABELS[part]}</strong>
+                          <span className="song-meta">{label}</span>
+                        </span>
+                        <span
+                          className={`stem-state mono ${
+                            muted
+                              ? "stem-state-muted"
+                              : "stem-state-live"
+                          }`}
+                        >
+                          {muted ? "MUTED" : "LIVE"}
+                        </span>
+                      </div>
+                      {occupant && !occupant.isBot && (
+                        <div className="mp-live-stats mono tabular">
+                          <span>{(isMine ? hud.score : occupant.score).toLocaleString()}</span>
+                          <span>C{isMine ? hud.combo : occupant.combo}</span>
+                          <span>M{isMine ? hud.miss : occupant.miss}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={handleLeave}
+            >
+              Leave Room
+            </button>
+          </aside>
+
+          <section className="highway-col" aria-label="Note highway">
+            <div className="progress-row mono tabular">
+              <span>{formatClock(hud.songTimeMs)}</span>
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-label="Song progress"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={Math.round(hud.progress * 100)}
+              >
+                <div
+                  className="progress-fill"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, hud.progress * 100))}%`,
+                  }}
+                />
+              </div>
+              <span>{formatClock(currentSong?.durationMs ?? 0)}</span>
+            </div>
+
+            <div className="canvas-frame">
+              <canvas
+                ref={canvasRef}
+                className="highway-canvas"
+                aria-label="Multiplayer note highway"
+              />
+              {waitingResults && (
+                <div className="results-overlay">
+                  <div className="state-banner" role="status" aria-live="polite">
+                    Waiting for teammates to finish...
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        </main>
+      )}
+
+      {room && room.phase === "results" && room.results && (
+        <main className="cal-main">
+          <ResultsView
+            songTitle={currentSong?.title ?? room.songId}
+            results={room.results.map((r) => ({
+              ...r,
+              role: r.playerId === myId ? "you" : r.role,
+              nickname:
+                r.playerId === myId ? `${r.nickname} (YOU)` : r.nickname,
+            }))}
+            hidePrimary={!isHost}
+            primaryLabel="Back to Lobby"
+            secondaryLabel="Leave Room"
+            footnote="Final scores are broadcast from the room server so all players see identical results."
+            onPlayAgain={() => emitAck("room:return-lobby", undefined)}
+            onChangePart={handleLeave}
+          />
+        </main>
+      )}
+    </div>
+  );
+}
