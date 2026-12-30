@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stem Separator | BandRoom</title>
+  <style>
+    :root {
+      --bg: #141210;
+      --surface: #1e1b18;
+      --surface-raised: #27231f;
+      --border: #3a342e;
+      --border-strong: #7b7065;
+      --text: #f4efe6;
+      --text-muted: #c2b8aa;
+      --accent: #e85d2a;
+      --accent-hover: #f06d3c;
+      --accent-ink: #141210;
+      --ok: #5bbd8e;
+      --danger: #e45e4f;
+      --danger-bg: #3b1c18;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.5;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    header .wrap {
+      padding-top: 14px;
+      padding-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 800;
+      font-size: 1.1rem;
+    }
+
+    .brand-mark {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      background: var(--accent);
+    }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    main {
+      padding: 32px 0 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 1.9rem;
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      font-size: 1.15rem;
+    }
+
+    p {
+      margin: 0;
+      color: var(--text-muted);
+    }
+
+    .panel {
+      border-top: 1px solid var(--border);
+      padding-top: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .limits {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--text-muted);
+      font-size: 0.92rem;
+    }
+
+    label {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    input[type="text"],
+    input[type="file"] {
+      width: 100%;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 4px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+    }
+
+    input[type="file"] {
+      padding: 8px 10px;
+      color: var(--text-muted);
+    }
+
+    button,
+    a.btn {
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 0 18px;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 0.94rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    button:disabled {
+      cursor: not-allowed;
+      background: var(--surface-raised);
+      color: var(--text-muted);
+      border-color: var(--border);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      background: var(--surface-raised);
+      border-color: var(--text);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 2px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .banner {
+      padding: 12px 14px;
+      border-radius: 4px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      font-size: 0.92rem;
+    }
+
+    .banner-error {
+      border-color: var(--danger);
+      background: var(--danger-bg);
+      color: var(--text);
+    }
+
+    .banner-ok {
+      border-color: var(--ok);
+    }
+
+    .stem-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stem-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: var(--surface);
+    }
+
+    .stem-row-dim {
+      opacity: 0.55;
+    }
+
+    .stem-name {
+      font-weight: 700;
+      text-transform: capitalize;
+    }
+
+    .stem-btns {
+      display: inline-flex;
+      gap: 8px;
+    }
+
+    .chip-btn {
+      min-height: 36px;
+      padding: 0 12px;
+      font-size: 0.82rem;
+      background: var(--surface-raised);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+
+    .chip-btn[aria-pressed="true"] {
+      background: var(--text);
+      color: var(--bg);
+      border-color: var(--text);
+    }
+
+    .progress-bar {
+      height: 6px;
+      background: var(--surface-raised);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+      overflow: hidden;
+      flex: 1;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+    }
+
+    .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Stem Separator</span>
+      </div>
+      <span class="mono" style="font-size: 0.82rem; color: var(--text-muted);">127.0.0.1 local tool</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section>
+      <h1>MP3 to instrument stems</h1>
+      <p>Split one MP3 into six synchronized OGG Vorbis stems with Demucs <span class="mono">htdemucs_6s</span>, preview them in sync with mute and solo, then export a ZIP for BandRoom.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Known limits</h2>
+      <ul class="limits">
+        <li>Lead and rhythm guitar cannot be separated; Demucs outputs one <span class="mono">guitar</span> stem (assign it to lead or rhythm in BandRoom).</li>
+        <li>The <span class="mono">piano</span> stem is weak and does not reliably capture synths.</li>
+        <li>This tool does not generate note charts.</li>
+      </ul>
+    </section>
+
+    <form id="upload-form" class="panel">
+      <h2>Upload MP3 (max 20 MB)</h2>
+      <div>
+        <label for="song-title">Song title (optional)</label>
+        <input id="song-title" type="text" maxlength="80" placeholder="Defaults to filename">
+      </div>
+      <div>
+        <label for="mp3-file">MP3 file</label>
+        <input id="mp3-file" type="file" accept=".mp3,audio/mpeg" required>
+      </div>
+      <div class="actions">
+        <button id="submit-btn" type="submit" class="btn-primary">Separate Stems</button>
+      </div>
+    </form>
+
+    <div id="status-banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+    <section id="mixer-panel" class="panel" hidden>
+      <div class="actions" style="justify-content: space-between;">
+        <div>
+          <h2 id="result-title">Stems ready</h2>
+          <p id="result-meta" class="mono" style="font-size: 0.85rem;"></p>
+        </div>
+        <a id="download-zip" class="btn btn-primary" href="#" download>Download ZIP</a>
+      </div>
+
+      <div class="actions">
+        <button id="play-btn" type="button" class="btn-primary">Play All</button>
+        <button id="stop-btn" type="button" class="btn-secondary" disabled>Stop</button>
+      </div>
+
+      <div class="progress-row mono">
+        <span id="time-now">0:00</span>
+        <div class="progress-bar"><div id="progress-fill" class="progress-fill"></div></div>
+        <span id="time-total">0:00</span>
+      </div>
+
+      <div id="stem-list" class="stem-list"></div>
+    </section>
+  </main>
+
+  <script>
+    const STEM_ORDER = ["drums", "bass", "guitar", "piano", "vocals", "other"];
+    const MAX_BYTES = 20 * 1024 * 1024;
+
+    const form = document.getElementById("upload-form");
+    const titleInput = document.getElementById("song-title");
+    const fileInput = document.getElementById("mp3-file");
+    const submitBtn = document.getElementById("submit-btn");
+    const statusBanner = document.getElementById("status-banner");
+    const mixerPanel = document.getElementById("mixer-panel");
+    const resultTitle = document.getElementById("result-title");
+    const resultMeta = document.getElementById("result-meta");
+    const downloadZip = document.getElementById("download-zip");
+    const playBtn = document.getElementById("play-btn");
+    const stopBtn = document.getElementById("stop-btn");
+    const stemList = document.getElementById("stem-list");
+    const timeNow = document.getElementById("time-now");
+    const timeTotal = document.getElementById("time-total");
+    const progressFill = document.getElementById("progress-fill");
+
+    let audioCtx = null;
+    let stemBuffers = new Map();
+    let activeNodes = new Map();
+    let mutedSet = new Set();
+    let soloSet = new Set();
+    let startAudioTime = 0;
+    let totalDuration = 0;
+    let rafId = null;
+    let pollTimer = null;
+
+    function formatTime(sec) {
+      const s = Math.max(0, Math.floor(sec));
+      return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    }
+
+    function showStatus(text, kind = "info") {
+      statusBanner.hidden = false;
+      statusBanner.textContent = text;
+      statusBanner.className = "banner" + (kind === "error" ? " banner-error" : kind === "ok" ? " banner-ok" : "");
+    }
+
+    function ensureAudioContext() {
+      if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      }
+      return audioCtx;
+    }
+
+    function stemIsAudible(name) {
+      if (soloSet.size > 0) return soloSet.has(name);
+      return !mutedSet.has(name);
+    }
+
+    function applyMixGains() {
+      if (!audioCtx) return;
+      for (const [name, node] of activeNodes.entries()) {
+        node.gain.gain.setTargetAtTime(stemIsAudible(name) ? 1 : 0, audioCtx.currentTime, 0.01);
+      }
+      for (const row of stemList.querySelectorAll(".stem-row")) {
+        row.classList.toggle("stem-row-dim", !stemIsAudible(row.dataset.stem));
+      }
+    }
+
+    function stopPlayback() {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      for (const node of activeNodes.values()) {
+        try { node.source.stop(); } catch {}
+        node.source.disconnect();
+        node.gain.disconnect();
+      }
+      activeNodes.clear();
+      playBtn.disabled = stemBuffers.size === 0;
+      stopBtn.disabled = true;
+      timeNow.textContent = "0:00";
+      progressFill.style.width = "0%";
+    }
+
+    function renderStemRows() {
+      stemList.innerHTML = "";
+      for (const name of STEM_ORDER) {
+        if (!stemBuffers.has(name)) continue;
+        const row = document.createElement("div");
+        row.className = "stem-row";
+        row.dataset.stem = name;
+
+        const label = document.createElement("span");
+        label.className = "stem-name";
+        label.textContent = name;
+
+        const btns = document.createElement("div");
+        btns.className = "stem-btns";
+
+        const muteBtn = document.createElement("button");
+        muteBtn.type = "button";
+        muteBtn.className = "chip-btn mono";
+        muteBtn.textContent = "Mute";
+        muteBtn.setAttribute("aria-pressed", String(mutedSet.has(name)));
+        muteBtn.addEventListener("click", () => {
+          if (mutedSet.has(name)) mutedSet.delete(name);
+          else mutedSet.add(name);
+          muteBtn.setAttribute("aria-pressed", String(mutedSet.has(name)));
+          applyMixGains();
+        });
+
+        const soloBtn = document.createElement("button");
+        soloBtn.type = "button";
+        soloBtn.className = "chip-btn mono";
+        soloBtn.textContent = "Solo";
+        soloBtn.setAttribute("aria-pressed", String(soloSet.has(name)));
+        soloBtn.addEventListener("click", () => {
+          if (soloSet.has(name)) soloSet.delete(name);
+          else soloSet.add(name);
+          soloBtn.setAttribute("aria-pressed", String(soloSet.has(name)));
+          applyMixGains();
+        });
+
+        btns.append(muteBtn, soloBtn);
+        row.append(label, btns);
+        stemList.append(row);
+      }
+      applyMixGains();
+    }
+
+    async function loadStems(job) {
+      stopPlayback();
+      mutedSet.clear();
+      soloSet.clear();
+      stemBuffers.clear();
+      const ctx = ensureAudioContext();
+      showStatus("Decoding separated stems for preview...");
+
+      const stems = job.manifest.stems || [];
+      await Promise.all(
+        stems.map(async (item) => {
+          const res = await fetch(`/api/jobs/${job.id}/stems/${item.file}`);
+          if (!res.ok) throw new Error(`Failed to fetch ${item.file}`);
+          const buf = await ctx.decodeAudioData(await res.arrayBuffer());
+          stemBuffers.set(item.name, buf);
+        })
+      );
+
+      totalDuration = job.manifest.duration || Math.max(...[...stemBuffers.values()].map((b) => b.duration));
+      resultTitle.textContent = job.manifest.title;
+      resultMeta.textContent = `${job.manifest.model} | ${formatTime(totalDuration)} | ${stemBuffers.size} stems`;
+      timeTotal.textContent = formatTime(totalDuration);
+      downloadZip.href = `/api/jobs/${job.id}/export.zip`;
+      renderStemRows();
+      mixerPanel.hidden = false;
+      playBtn.disabled = false;
+      showStatus("Separation complete. Preview stems below or download the ZIP for BandRoom.", "ok");
+    }
+
+    async function pollJob(jobId) {
+      try {
+        const res = await fetch(`/api/jobs/${jobId}`);
+        const job = await res.json();
+        if (!res.ok) {
+          showStatus(job.detail || "Job status lookup failed.", "error");
+          submitBtn.disabled = false;
+          return;
+        }
+        if (job.status === "done") {
+          await loadStems(job);
+          submitBtn.disabled = false;
+          return;
+        }
+        if (job.status === "error") {
+          showStatus(job.error || "Separation failed.", "error");
+          submitBtn.disabled = false;
+          return;
+        }
+        showStatus(`Processing: ${job.stage}`);
+        pollTimer = setTimeout(() => pollJob(jobId), 1500);
+      } catch (err) {
+        showStatus(err.message || "Connection lost while polling job.", "error");
+        submitBtn.disabled = false;
+      }
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (pollTimer) clearTimeout(pollTimer);
+      stopPlayback();
+      mixerPanel.hidden = true;
+
+      const file = fileInput.files && fileInput.files[0];
+      if (!file) {
+        showStatus("Select an MP3 file first.", "error");
+        return;
+      }
+      if (!file.name.toLowerCase().endsWith(".mp3")) {
+        showStatus("Only .mp3 files are accepted.", "error");
+        return;
+      }
+      if (file.size > MAX_BYTES) {
+        showStatus("File exceeds the 20 MB limit.", "error");
+        return;
+      }
+
+      const data = new FormData();
+      data.set("file", file);
+      data.set("title", titleInput.value.trim());
+      submitBtn.disabled = true;
+      showStatus("Uploading MP3 and starting Demucs job...");
+
+      try {
+        const res = await fetch("/api/separate", { method: "POST", body: data });
+        const payload = await res.json();
+        if (!res.ok) {
+          showStatus(payload.detail || "Upload failed.", "error");
+          submitBtn.disabled = false;
+          return;
+        }
+        pollJob(payload.id);
+      } catch {
+        showStatus("Upload failed. Is the local FastAPI server running?", "error");
+        submitBtn.disabled = false;
+      }
+    });
+
+    playBtn.addEventListener("click", async () => {
+      if (stemBuffers.size === 0) return;
+      const ctx = ensureAudioContext();
+      if (ctx.state === "suspended") await ctx.resume();
+      stopPlayback();
+
+      const startAt = ctx.currentTime + 0.1;
+      startAudioTime = startAt;
+      for (const [name, buf] of stemBuffers.entries()) {
+        const source = ctx.createBufferSource();
+        const gain = ctx.createGain();
+        source.buffer = buf;
+        gain.gain.setValueAtTime(stemIsAudible(name) ? 1 : 0, startAt);
+        source.connect(gain);
+        gain.connect(ctx.destination);
+        source.start(startAt);
+        activeNodes.set(name, { source, gain });
+      }
+      playBtn.disabled = true;
+      stopBtn.disabled = false;
+
+      const tick = () => {
+        const elapsed = Math.max(0, ctx.currentTime - startAudioTime);
+        timeNow.textContent = formatTime(Math.min(elapsed, totalDuration));
+        progressFill.style.width = `${Math.min(100, (elapsed / Math.max(0.001, totalDuration)) * 100)}%`;
+        if (elapsed >= totalDuration + 0.1) {
+          stopPlayback();
+          return;
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+      rafId = requestAnimationFrame(tick);
+    });
+
+    stopBtn.addEventListener("click", stopPlayback);
+  </script>
+</body>
+</html>

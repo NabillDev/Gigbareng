@@ -3,6 +3,9 @@ node_modules/
 out/
 coverage/
 storage/
+stem-separator/jobs/
+stem-separator/.venv/
+stem-separator/__pycache__/
 .env
 *.log
 .DS_Store

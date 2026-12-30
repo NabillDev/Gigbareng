@@ -55,3 +55,22 @@
 - Deploy to your VPS using `DEPLOY.md`: point DNS `A` record, copy `.env.example` -> `.env` with a strong `UPLOAD_PASSWORD` and `DOMAIN`, run `docker compose up -d --build`.
 - Verify HTTPS + WebSockets on your live domain (`curl https://<DOMAIN>/health`, play across 3 devices on different networks, check start sync within `100 ms`).
 - Confirm `Easy`, `Normal`, and `Hard` feel noticeably distinct on your demo and uploaded songs.
+
+## Companion Tool: Stem Separator (`stem-separator/`) — Implemented (pending Demucs/Python 3.12 install)
+
+**Date:** 2026-12-30
+
+### Completed
+- `stem-separator/separate.py` (Stage 1 CLI): validates MP3 input (existence, extension, magic bytes), checks `ffmpeg`/`ffprobe`, auto-selects CUDA/MPS/CPU, runs Demucs `htdemucs_6s`, pads/encodes all 6 stems (`drums`, `bass`, `guitar`, `piano`, `vocals`, `other`) to identical-duration stereo OGG Vorbis via `ffmpeg`, verifies durations with `ffprobe`, writes `song.json`, and builds export ZIPs.
+- `stem-separator/server.py` (Stage 2 & 3 local FastAPI server): bound strictly to `127.0.0.1:8000`, 20 MB MP3 upload limit, one active job at a time (HTTP `409` when busy), server-generated 16-hex job folders (never uses uploaded filename), allowlisted stem serving, and ZIP export endpoint.
+- `stem-separator/static/index.html`: single plain HTML page matching BandRoom's warm studio-console palette with known-limit disclosure, upload/job status UI, Web Audio API synchronized 6-stem preview with per-stem Mute/Solo, and Download ZIP button.
+- `stem-separator/requirements.txt`, `stem-separator/README.md`, and `stem-separator/test_separator.py`.
+
+### Automated Verification
+- `python3 -m py_compile separate.py server.py`: passed.
+- `python3 -m unittest -v test_separator.py`: **4/4 passed** (including real `ffmpeg`/`ffprobe` 6-stem padding & OGG Vorbis encoding, `song.json`, ZIP archive, validation errors, safe job IDs, and CLI missing-file error).
+- `impeccable detect stem-separator/static/index.html`: `[]` (no findings).
+
+### Manual Checks Needed
+- Install Python 3.12 + dependencies (`pip install -r stem-separator/requirements.txt`) because this workspace currently has Python 3.14.7 without `torch`/`demucs`/`fastapi`/`uvicorn`/`python-multipart`.
+- Run `separate.py` on a real MP3 and confirm all 6 stems together sound close to the original, then run `server.py`, preview Mute/Solo on `http://127.0.0.1:8000`, download the ZIP, and upload it into BandRoom `/upload`.
