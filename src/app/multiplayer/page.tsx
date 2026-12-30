@@ -6,6 +6,11 @@ import type { Socket } from "socket.io-client";
 import { ResultsView } from "@/components/ResultsView";
 import { NoteHighwayController } from "@/game/highway";
 import { BandAudioEngine } from "@/lib/audioEngine";
+import {
+  type ChartDifficulty,
+  DIFFICULTIES,
+  thinChartNotes,
+} from "@/lib/difficulty";
 import { loadAudioOffsetMs } from "@/lib/calibration";
 import type { ClockEstimate } from "@/lib/clockSync";
 import {
@@ -151,7 +156,7 @@ export default function MultiplayerPage() {
         part: me.part,
         layout,
         bindings: bindings[layout],
-        notes: chart.notes,
+        notes: thinChartNotes(chart.notes, me.difficulty ?? "Normal"),
         durationMs: loadedSong.meta.durationMs,
         songOffsetMs: loadedSong.meta.offsetMs,
         deviceOffsetMs: offset,
@@ -680,6 +685,23 @@ export default function MultiplayerPage() {
           </section>
 
           <section className="cal-panel">
+            <h2>Your difficulty</h2>
+            <div className="diff-row" role="group" aria-label="Your difficulty">
+              {DIFFICULTIES.map((diff: ChartDifficulty) => (
+                <button
+                  key={diff}
+                  type="button"
+                  className="part-btn diff-btn"
+                  aria-pressed={(me?.difficulty ?? "Normal") === diff}
+                  onClick={() => emitAck("room:set-difficulty", { difficulty: diff })}
+                >
+                  {diff}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <section className="cal-panel">
             <h2>Players</h2>
             <div className="bind-list">
               {connectedPlayers.map((p) => (
@@ -693,7 +715,7 @@ export default function MultiplayerPage() {
                       <span className="stem-role stem-role-you mono">YOU</span>
                     )}
                     <span className="song-meta">
-                      {p.part ? PART_LABELS[p.part] : "No part"}
+                      {p.part ? PART_LABELS[p.part] : "No part"} | {p.difficulty}
                     </span>
                   </span>
                   <span className="mp-player-flags mono">

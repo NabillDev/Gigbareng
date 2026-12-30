@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isUploadRequestAuthorized } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getSongMetaById } from "@/lib/songRepo";
 import { songStorage } from "@/lib/storage";
@@ -19,6 +20,20 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  const auth = isUploadRequestAuthorized(req);
+  if (!auth.configured) {
+    return NextResponse.json(
+      { error: "UPLOAD_PASSWORD is not configured on the server." },
+      { status: 503 },
+    );
+  }
+  if (!auth.authorized) {
+    return NextResponse.json(
+      { error: "Unlock uploads with the shared password first." },
+      { status: 401 },
+    );
+  }
+
   const { id } = await context.params;
   if (id === "demo") {
     return NextResponse.json(

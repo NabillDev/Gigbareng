@@ -31,6 +31,11 @@ export default function UploadPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [uploadResult, setUploadResult] = useState<UploadResult | null>(null);
   const [songs, setSongs] = useState<SongMeta[]>([]);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
 
   const fetchSongs = useCallback(async () => {
     try {
@@ -43,9 +48,61 @@ export default function UploadPage() {
     }
   }, []);
 
-  useEffect(() => {
-    void fetchSongs();
+  const checkAuth = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/upload");
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        configured: boolean;
+        authenticated: boolean;
+      };
+      setAuthConfigured(data.configured);
+      setAuthenticated(data.authenticated);
+      if (data.authenticated) {
+        await fetchSongs();
+      } else {
+        setSongs([]);
+      }
+    } finally {
+      setAuthChecked(true);
+    }
   }, [fetchSongs]);
+
+  useEffect(() => {
+    void checkAuth();
+  }, [checkAuth]);
+
+  const handleUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setAuthBusy(true);
+    try {
+      const res = await fetch("/api/auth/upload", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: passwordInput }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setErrorMsg(data.error ?? "Incorrect upload password.");
+        return;
+      }
+      setPasswordInput("");
+      setAuthenticated(true);
+      await fetchSongs();
+    } catch {
+      setErrorMsg("Could not verify password.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLock = async () => {
+    await fetch("/api/auth/upload", { method: "DELETE" });
+    setAuthenticated(false);
+    setSongs([]);
+    setUploadResult(null);
+  };
 
   const handleZipChange = async (file: File | null) => {
     setZipFile(file);
@@ -180,8 +237,9 @@ export default function UploadPage() {
           <h1>Upload song & charts</h1>
           <p>
             Upload separate OGG/MP3 stems or a ZIP from the stem separator tool.
-            Add optional MIDI files to generate Normal charts automatically, or
-            record charts afterward with the tap recorder.
+            Add optional MIDI files to generate charts automatically (played at
+            Easy, Normal, or Hard), or record charts afterward with the tap
+            recorder.
           </p>
         </section>
 
@@ -190,6 +248,61 @@ export default function UploadPage() {
             {errorMsg}
           </div>
         )}
+
+        {!authChecked && (
+          <div className="state-banner" role="status">
+            Checking upload access...
+          </div>
+        )}
+
+        {authChecked && !authenticated && (
+          <form className="cal-panel" onSubmit={(e) => void handleUnlock(e)}>
+            <h2>Unlock uploads</h2>
+            <p className="part-note">
+              {authConfigured
+                ? "Enter the shared upload password to add songs, record charts, or view private uploads."
+                : "UPLOAD_PASSWORD is not configured on this server. Set it in .env and restart the server."}
+            </p>
+            <div>
+              <label htmlFor="upload-password" className="section-label">
+                Upload password
+              </label>
+              <input
+                id="upload-password"
+                type="password"
+                className="text-input"
+                autoComplete="current-password"
+                placeholder="Shared password"
+                value={passwordInput}
+                disabled={!authConfigured || authBusy}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                required
+              />
+            </div>
+            <div className="cal-actions">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!authConfigured || authBusy || !passwordInput}
+              >
+                {authBusy ? "Checking..." : "Unlock"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {authChecked && authenticated && (
+          <>
+            <div className="mp-status-bar mono">
+              <span>Uploads unlocked (private song list visible)</span>
+              <button
+                type="button"
+                className="offset-link lock-link-btn mono"
+                onClick={() => void handleLock()}
+              >
+                Lock
+              </button>
+            </div>
 
         {uploadResult && (
           <div className="state-banner" role="status">
@@ -422,7 +535,7 @@ export default function UploadPage() {
         </form>
 
         <section className="cal-panel" aria-labelledby="library-heading">
-          <h2 id="library-heading">Songs in this instance</h2>
+          <h2 id="library-heading">Private songs in this instance</h2>
           <div className="bind-list">
             {songs.map((s) => (
               <div key={s.id} className="bind-row">
@@ -450,6 +563,8 @@ export default function UploadPage() {
             ))}
           </div>
         </section>
+          </>
+        )}
       </main>
     </div>
   );

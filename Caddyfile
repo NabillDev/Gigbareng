@@ -1,0 +1,14 @@
+{$DOMAIN} {
+  encode gzip
+
+  @realtime {
+    path /socket.io/* /health
+  }
+  handle @realtime {
+    reverse_proxy realtime:4001
+  }
+
+  handle {
+    reverse_proxy web:3000
+  }
+}

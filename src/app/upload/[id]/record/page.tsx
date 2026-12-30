@@ -192,7 +192,11 @@ export default function TapRecorderPage() {
       );
       if (!chartRes.ok) {
         const err = (await chartRes.json().catch(() => ({}))) as { error?: string };
-        throw new Error(err.error ?? "Failed to save chart.");
+        throw new Error(
+          chartRes.status === 401
+            ? "Unlock uploads on the Upload page with the shared password before saving."
+            : (err.error ?? "Failed to save chart."),
+        );
       }
       const metaRes = await fetch(`/api/songs/${encodeURIComponent(song.id)}`, {
         method: "PATCH",

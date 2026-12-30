@@ -6,8 +6,11 @@ export function getRealtimeServerUrl(): string {
     return process.env.NEXT_PUBLIC_REALTIME_URL;
   }
   if (typeof window !== "undefined") {
-    const proto = window.location.protocol === "https:" ? "https:" : "http:";
-    return `${proto}//${window.location.hostname}:4001`;
+    // Behind HTTPS reverse proxy (e.g. Caddy), route WebSockets via same origin.
+    if (window.location.protocol === "https:") {
+      return window.location.origin;
+    }
+    return `http://${window.location.hostname}:4001`;
   }
   return "http://localhost:4001";
 }

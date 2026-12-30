@@ -1,3 +1,4 @@
+import type { ChartDifficulty } from "./difficulty.ts";
 import type { InstrumentPart, PartResult } from "./types.ts";
 
 export type RoomPhase = "lobby" | "playing" | "results";
@@ -6,6 +7,7 @@ export interface RoomPlayer {
   id: string;
   nickname: string;
   part: InstrumentPart | null;
+  difficulty: ChartDifficulty;
   ready: boolean;
   assetsLoaded: boolean;
   connected: boolean;

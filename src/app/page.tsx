@@ -11,6 +11,11 @@ import {
   formatKeyLabel,
   loadKeyBindings,
 } from "@/lib/keybindings";
+import {
+  type ChartDifficulty,
+  DIFFICULTIES,
+  thinChartNotes,
+} from "@/lib/difficulty";
 import { simulateBotResult } from "@/lib/scoring";
 import { loadSongPackage, getSongAssetBasePath } from "@/lib/songLoader";
 import {
@@ -63,6 +68,7 @@ export default function PlayPage() {
   const [songList, setSongList] = useState<SongMeta[]>([]);
   const [selectedSongId, setSelectedSongId] = useState<string>("demo");
   const [selectedPart, setSelectedPart] = useState<InstrumentPart>("lead");
+  const [difficulty, setDifficulty] = useState<ChartDifficulty>("Normal");
   const [status, setStatus] = useState<GameStatus>("loading");
   const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -74,13 +80,16 @@ export default function PlayPage() {
   const [results, setResults] = useState<PartResult[] | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
+  const difficultyRef = useRef<ChartDifficulty>("Normal");
   songRef.current = song;
   selectedPartRef.current = selectedPart;
+  difficultyRef.current = difficulty;
 
   const syncHighwayChart = useCallback(
     (
       loadedSong: LoadedSong,
       part: InstrumentPart,
+      diff: ChartDifficulty,
       offsetMs: number,
       bindings: KeyBindings,
       nextStatus: GameStatus,
@@ -98,7 +107,7 @@ export default function PlayPage() {
         part,
         layout,
         bindings: bindings[layout],
-        notes: chart.notes,
+        notes: thinChartNotes(chart.notes, diff),
         durationMs: loadedSong.meta.durationMs,
         songOffsetMs: loadedSong.meta.offsetMs,
         deviceOffsetMs: offsetMs,
@@ -142,7 +151,7 @@ export default function PlayPage() {
                   good: snapshot.good,
                   miss: snapshot.miss,
                   accuracy: snapshot.accuracy,
-                  totalNotes: notes.length,
+                  totalNotes: thinChartNotes(notes, difficultyRef.current).length,
                 };
               }
               return simulateBotResult(part, notes);
@@ -214,7 +223,7 @@ export default function PlayPage() {
         setSong(loadedSong);
         setResults(null);
         setStatus("ready");
-        syncHighwayChart(loadedSong, nextPart, offset, savedBindings, "ready");
+        syncHighwayChart(loadedSong, nextPart, difficultyRef.current, offset, savedBindings, "ready");
       } catch (err) {
         if (cancelled) return;
         const message =
@@ -233,7 +242,15 @@ export default function PlayPage() {
     if (status === "playing" || !song) return;
     setSelectedPart(part);
     setResults(null);
-    syncHighwayChart(song, part, deviceOffsetMs, keyBindings, "ready");
+    syncHighwayChart(song, part, difficulty, deviceOffsetMs, keyBindings, "ready");
+    setStatus("ready");
+  };
+
+  const handleSelectDifficulty = (diff: ChartDifficulty) => {
+    if (status === "playing" || !song) return;
+    setDifficulty(diff);
+    setResults(null);
+    syncHighwayChart(song, selectedPart, diff, deviceOffsetMs, keyBindings, "ready");
     setStatus("ready");
   };
 
@@ -254,7 +271,7 @@ export default function PlayPage() {
     const latestBindings = loadKeyBindings();
     setDeviceOffsetMs(latestOffset);
     setKeyBindings(latestBindings);
-    syncHighwayChart(song, selectedPart, latestOffset, latestBindings, "ready");
+    syncHighwayChart(song, selectedPart, difficulty, latestOffset, latestBindings, "ready");
 
     try {
       await audio.startAll(0.35);
@@ -272,7 +289,7 @@ export default function PlayPage() {
     audioRef.current?.stop();
     setResults(null);
     if (song) {
-      syncHighwayChart(song, selectedPart, deviceOffsetMs, keyBindings, "ready");
+      syncHighwayChart(song, selectedPart, difficulty, deviceOffsetMs, keyBindings, "ready");
     } else {
       highwayRef.current?.stop("ready");
     }
@@ -383,6 +400,30 @@ export default function PlayPage() {
                   onClick={() => handleSelectPart(part)}
                 >
                   {PART_LABELS[part]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="section-label" id="difficulty-label">
+              Difficulty
+            </span>
+            <div
+              className="diff-row"
+              role="group"
+              aria-labelledby="difficulty-label"
+            >
+              {DIFFICULTIES.map((diff) => (
+                <button
+                  key={diff}
+                  type="button"
+                  className="part-btn diff-btn"
+                  aria-pressed={difficulty === diff}
+                  disabled={isPlaying || isLoading || !song}
+                  onClick={() => handleSelectDifficulty(diff)}
+                >
+                  {diff}
                 </button>
               ))}
             </div>

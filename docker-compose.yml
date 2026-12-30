@@ -1,0 +1,47 @@
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: "file:/app/storage/bandroom.db"
+      SONG_STORAGE_DIR: "/app/storage/songs"
+      UPLOAD_PASSWORD: "${UPLOAD_PASSWORD}"
+      SESSION_SECRET: "${SESSION_SECRET:-}"
+      NEXT_PUBLIC_REALTIME_URL: "${NEXT_PUBLIC_REALTIME_URL:-}"
+    volumes:
+      - ./storage:/app/storage
+    expose:
+      - "3000"
+
+  realtime:
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    restart: unless-stopped
+    environment:
+      REALTIME_PORT: "4001"
+      CLIENT_ORIGIN: "https://${DOMAIN}"
+    expose:
+      - "4001"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: "${DOMAIN}"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - realtime
+
+volumes:
+  caddy_data:
+  caddy_config:

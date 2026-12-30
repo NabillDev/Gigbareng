@@ -118,6 +118,17 @@ io.on("connection", (socket) => {
   );
 
   socket.on(
+    "room:set-difficulty",
+    (payload: { difficulty: "Easy" | "Normal" | "Hard" }, ack?: (res: unknown) => void) => {
+      const result = roomManager.setDifficulty(socket.id, payload?.difficulty);
+      if (result.ok && result.room) {
+        io.to(result.room.code).emit("room:state", result.room);
+      }
+      ack?.(result);
+    },
+  );
+
+  socket.on(
     "room:set-ready",
     (payload: { ready: boolean }, ack?: (res: unknown) => void) => {
       const result = roomManager.setReady(socket.id, Boolean(payload?.ready));

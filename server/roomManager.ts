@@ -1,3 +1,4 @@
+import { type ChartDifficulty, isChartDifficulty } from "../src/lib/difficulty.ts";
 import { getSongEntry } from "../src/lib/songs.ts";
 import {
   applyHoldTicks,
@@ -53,6 +54,7 @@ function createPlayer(id: string, nickname: string): InternalPlayer {
     id,
     nickname,
     part: null,
+    difficulty: "Normal",
     ready: false,
     assetsLoaded: false,
     connected: true,
@@ -122,6 +124,7 @@ export class RoomManager {
         id: p.id,
         nickname: p.nickname,
         part: p.part,
+        difficulty: p.difficulty,
         ready: p.ready,
         assetsLoaded: p.assetsLoaded,
         connected: p.connected,
@@ -264,6 +267,21 @@ export class RoomManager {
       player.part = part;
       player.ready = false;
     }
+    return { ok: true, room: this.toPublic(room) };
+  }
+
+  setDifficulty(socketId: string, difficulty: ChartDifficulty): RoomActionResult {
+    const room = this.findRoomBySocket(socketId);
+    if (!room) return { ok: false, error: "Room not found." };
+    if (room.phase !== "lobby") {
+      return { ok: false, error: "Cannot change difficulty after the song starts." };
+    }
+    if (!isChartDifficulty(difficulty)) {
+      return { ok: false, error: "Invalid difficulty." };
+    }
+    const player = room.players.find((p) => p.id === socketId);
+    if (!player) return { ok: false, error: "Player not in room." };
+    player.difficulty = difficulty;
     return { ok: true, room: this.toPublic(room) };
   }
 

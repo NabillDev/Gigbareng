@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isUploadRequestAuthorized } from "@/lib/auth";
 import { songStorage } from "@/lib/storage";
 import { ALL_PARTS, type ChartNote, type InstrumentPart } from "@/lib/types";
 
@@ -30,6 +31,20 @@ export async function PUT(
   req: Request,
   context: { params: Promise<{ id: string; part: string }> },
 ) {
+  const auth = isUploadRequestAuthorized(req);
+  if (!auth.configured) {
+    return NextResponse.json(
+      { error: "UPLOAD_PASSWORD is not configured on the server." },
+      { status: 503 },
+    );
+  }
+  if (!auth.authorized) {
+    return NextResponse.json(
+      { error: "Unlock uploads with the shared password first." },
+      { status: 401 },
+    );
+  }
+
   const { id, part } = await context.params;
   if (id === "demo") {
     return NextResponse.json(

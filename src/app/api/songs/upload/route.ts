@@ -2,6 +2,7 @@ import JSZip from "jszip";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { isUploadRequestAuthorized } from "@/lib/auth";
 import { convertMidiToChart } from "@/lib/midiMapper";
 import { songStorage } from "@/lib/storage";
 import { ALL_PARTS, type ChartData, type InstrumentPart } from "@/lib/types";
@@ -37,6 +38,20 @@ function resolveStemNameFromZipEntry(entryPath: string): string | null {
 }
 
 export async function POST(req: Request) {
+  const auth = isUploadRequestAuthorized(req);
+  if (!auth.configured) {
+    return NextResponse.json(
+      { error: "UPLOAD_PASSWORD is not configured on the server." },
+      { status: 503 },
+    );
+  }
+  if (!auth.authorized) {
+    return NextResponse.json(
+      { error: "Unlock uploads with the shared password first." },
+      { status: 401 },
+    );
+  }
+
   let createdSongId: string | null = null;
   try {
     const form = await req.formData();
@@ -244,7 +259,7 @@ export async function POST(req: Request) {
           );
         }
         try {
-          charts.set(part, convertMidiToChart(midiBytes, part, "Normal"));
+          charts.set(part, convertMidiToChart(midiBytes, part, "Hard"));
         } catch {
           return NextResponse.json(
             { error: `Could not parse MIDI file for ${part}.` },

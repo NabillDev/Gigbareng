@@ -1,17 +1,13 @@
 import * as midiModule from "@tonejs/midi";
+import { type ChartDifficulty, thinChartNotes } from "./difficulty.ts";
 import type { ChartData, ChartNote, InstrumentPart } from "./types.ts";
+
+export type { ChartDifficulty };
+export { thinChartNotes };
 
 const MidiCtor =
   (midiModule as { Midi?: typeof midiModule.Midi }).Midi ??
   (midiModule as { default?: { Midi?: typeof midiModule.Midi } }).default?.Midi;
-
-export type ChartDifficulty = "Easy" | "Normal" | "Hard";
-
-const MIN_GAP_MS_BY_DIFFICULTY: Record<ChartDifficulty, number> = {
-  Easy: 400,
-  Normal: 180,
-  Hard: 80,
-};
 
 const HOLD_THRESHOLD_MS = 350;
 const MAX_HOLD_MS = 4000;
@@ -40,25 +36,6 @@ function mapMelodicPitchesToLanes(pitches: number[]): Map<number, number> {
     mapping.set(pitch, Math.min(4, Math.max(0, Math.floor(ratio * 4.999))));
   }
   return mapping;
-}
-
-export function thinChartNotes(
-  notes: ChartNote[],
-  difficulty: ChartDifficulty,
-): ChartNote[] {
-  const sorted = [...notes].sort((a, b) => a.timeMs - b.timeMs || a.lane - b.lane);
-  const minGapMs = MIN_GAP_MS_BY_DIFFICULTY[difficulty];
-  const out: ChartNote[] = [];
-  let lastTimeMs = -Infinity;
-
-  for (const note of sorted) {
-    if (note.timeMs - lastTimeMs < minGapMs) {
-      continue;
-    }
-    out.push(note);
-    lastTimeMs = note.timeMs;
-  }
-  return out;
 }
 
 export function convertMidiToChart(
