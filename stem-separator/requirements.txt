@@ -1,5 +1,6 @@
-# Recommended: Python 3.12 virtual environment
+# Recommended: Python 3.12+ virtual environment (tested on arm64 macOS Python 3.14)
 demucs>=4.0.1
+numpy>=2.0.0
 torch>=2.2.0
 torchaudio>=2.2.0
 fastapi>=0.115.0

@@ -72,5 +72,5 @@
 - `impeccable detect stem-separator/static/index.html`: `[]` (no findings).
 
 ### Manual Checks Needed
-- Install Python 3.12 + dependencies (`pip install -r stem-separator/requirements.txt`) because this workspace currently has Python 3.14.7 without `torch`/`demucs`/`fastapi`/`uvicorn`/`python-multipart`.
-- Run `separate.py` on a real MP3 and confirm all 6 stems together sound close to the original, then run `server.py`, preview Mute/Solo on `http://127.0.0.1:8000`, download the ZIP, and upload it into BandRoom `/upload`.
+- Installed natively on this Apple Silicon Mac inside `stem-separator/.venv` (Python 3.14.7 arm64, `torch 2.16.0` with `mps: True`, `torchaudio 2.11.1`, `demucs 4.1.0`, `numpy 2.6.0`, `fastapi 0.170.4`, `uvicorn 0.58.0`, `python-multipart 0.0.37`). Added `numpy>=2.0.0` to `requirements.txt` after verifying `demucs.separate` requires it.
+- Run `separate.py` on a real MP3 (first run will download the `htdemucs_6s` model weights) and confirm all 6 stems together sound close to the original, then run `server.py`, preview Mute/Solo on `http://127.0.0.1:8000`, download the ZIP, and upload it into BandRoom `/upload`.
