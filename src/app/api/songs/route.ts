@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { isUploadRequestAuthorized } from "@/lib/auth";
 import { DEMO_SONG_META, listAllSongs } from "@/lib/songRepo";
 
+export const runtime = "nodejs";
+
 export async function GET(req: Request) {
   try {
     const auth = isUploadRequestAuthorized(req);

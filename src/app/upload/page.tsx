@@ -34,6 +34,7 @@ export default function UploadPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authConfigured, setAuthConfigured] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
+  const [serverlessReadOnly, setServerlessReadOnly] = useState(false);
   const [passwordInput, setPasswordInput] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -55,10 +56,12 @@ export default function UploadPage() {
       const data = (await res.json()) as {
         configured: boolean;
         authenticated: boolean;
+        serverlessReadOnly?: boolean;
       };
       setAuthConfigured(data.configured);
       setAuthenticated(data.authenticated);
-      if (data.authenticated) {
+      setServerlessReadOnly(Boolean(data.serverlessReadOnly));
+      if (data.authenticated && !data.serverlessReadOnly) {
         await fetchSongs();
       } else {
         setSongs([]);
@@ -255,7 +258,28 @@ export default function UploadPage() {
           </div>
         )}
 
-        {authChecked && !authenticated && (
+        {authChecked && serverlessReadOnly && (
+          <section className="cal-panel" role="status">
+            <h2>Uploads disabled on Vercel</h2>
+            <p className="part-note">
+              This deployment runs on read-only serverless hosting without
+              persistent local disk or SQLite. You can still play the bundled
+              demo song right away. To upload custom songs and save charts, run
+              BandRoom with Docker Compose on a VPS (see DEPLOY.md) or connect
+              Postgres and object storage.
+            </p>
+            <div className="cal-actions">
+              <Link href="/play?song=demo" className="btn btn-primary">
+                Play Demo Song
+              </Link>
+              <Link href="/" className="btn btn-secondary">
+                Back to Songs
+              </Link>
+            </div>
+          </section>
+        )}
+
+        {authChecked && !serverlessReadOnly && !authenticated && (
           <form className="cal-panel" onSubmit={(e) => void handleUnlock(e)}>
             <h2>Unlock uploads</h2>
             <p className="part-note">
@@ -291,7 +315,7 @@ export default function UploadPage() {
           </form>
         )}
 
-        {authChecked && authenticated && (
+        {authChecked && !serverlessReadOnly && authenticated && (
           <>
             <div className="mp-status-bar mono">
               <span>Uploads unlocked (private song list visible)</span>

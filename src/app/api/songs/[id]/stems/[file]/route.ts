@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { songStorage } from "@/lib/storage";
 import { getAudioContentType } from "@/lib/uploadValidation";
 
+export const runtime = "nodejs";
+
 const SAFE_STEM_FILE_RE = /^(drums|bass|rhythm|keys|lead|backing|vocals)\.(ogg|mp3)$/;
 
 export async function GET(

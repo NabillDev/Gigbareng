@@ -244,7 +244,15 @@ export default function MultiplayerPage() {
 
     socket.on("connect_error", () => {
       setConnected(false);
-      setErrorMsg("Cannot reach the BandRoom realtime server on port 4001.");
+      const missingExternalUrl =
+        typeof window !== "undefined" &&
+        window.location.protocol === "https:" &&
+        !process.env.NEXT_PUBLIC_REALTIME_URL;
+      setErrorMsg(
+        missingExternalUrl
+          ? "Cannot reach the realtime server. On Vercel, deploy server/index.ts separately and set NEXT_PUBLIC_REALTIME_URL (see VERCEL_DEPLOY.md)."
+          : "Cannot reach the BandRoom realtime server on port 4001.",
+      );
     });
 
     socket.on("room:state", (nextRoom: RoomState) => {

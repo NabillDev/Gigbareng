@@ -7,7 +7,7 @@ import { getSongEntry } from "../src/lib/songs.ts";
 import type { ChartData, ChartNote, InstrumentPart, SongMeta } from "../src/lib/types.ts";
 import { RoomManager } from "./roomManager.ts";
 
-const PORT = Number(process.env.REALTIME_PORT ?? 4001);
+const PORT = Number(process.env.REALTIME_PORT ?? process.env.PORT ?? 4001);
 const PUBLIC_DIR = path.join(process.cwd(), "public");
 const STORAGE_DIR = process.env.SONG_STORAGE_DIR
   ? path.resolve(process.env.SONG_STORAGE_DIR)

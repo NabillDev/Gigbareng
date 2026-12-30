@@ -2,7 +2,9 @@ import { NextResponse } from "next/server";
 import { isUploadRequestAuthorized } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getSongMetaById } from "@/lib/songRepo";
-import { songStorage } from "@/lib/storage";
+import { isEphemeralServerless, songStorage } from "@/lib/storage";
+
+export const runtime = "nodejs";
 
 export async function GET(
   _req: Request,
@@ -20,6 +22,16 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> },
 ) {
+  if (isEphemeralServerless()) {
+    return NextResponse.json(
+      {
+        error:
+          "Saving metadata to local SQLite is disabled on Vercel serverless hosting.",
+      },
+      { status: 501 },
+    );
+  }
+
   const auth = isUploadRequestAuthorized(req);
   if (!auth.configured) {
     return NextResponse.json(

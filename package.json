@@ -7,6 +7,7 @@
     "dev": "next dev",
     "dev:server": "node server/index.ts",
     "build": "next build",
+    "postinstall": "prisma generate",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --test src/lib/scoring.test.ts src/lib/room.test.ts src/lib/stage4.test.ts src/lib/auth.test.ts",

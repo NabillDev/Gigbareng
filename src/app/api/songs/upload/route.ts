@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { isUploadRequestAuthorized } from "@/lib/auth";
 import { convertMidiToChart } from "@/lib/midiMapper";
-import { songStorage } from "@/lib/storage";
+import { isEphemeralServerless, songStorage } from "@/lib/storage";
 import { ALL_PARTS, type ChartData, type InstrumentPart } from "@/lib/types";
 import {
   buildStemFilename,
@@ -18,6 +18,8 @@ import {
   MAX_ZIP_BYTES,
   validateGuitarAssignment,
 } from "@/lib/uploadValidation";
+
+export const runtime = "nodejs";
 
 async function readFileBytes(file: File, maxBytes: number, label: string): Promise<Uint8Array> {
   if (file.size === 0) {
@@ -38,6 +40,16 @@ function resolveStemNameFromZipEntry(entryPath: string): string | null {
 }
 
 export async function POST(req: Request) {
+  if (isEphemeralServerless()) {
+    return NextResponse.json(
+      {
+        error:
+          "Local disk uploads are disabled on Vercel serverless hosting. Configure external storage + Postgres, or run on a VPS with Docker Compose.",
+      },
+      { status: 501 },
+    );
+  }
+
   const auth = isUploadRequestAuthorized(req);
   if (!auth.configured) {
     return NextResponse.json(

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { prisma } from "./db.ts";
-import { getStorageRoot } from "./storage.ts";
+import { getStorageRoot, isEphemeralServerless } from "./storage.ts";
 import { ALL_PARTS, type InstrumentPart, type SongMeta } from "./types.ts";
 
 export const DEMO_SONG_META: SongMeta = {
@@ -102,14 +102,31 @@ function mapDbRowToMeta(row: {
 }
 
 export async function listAllSongs(): Promise<SongMeta[]> {
-  const rows = await prisma.song.findMany({
-    orderBy: { createdAt: "desc" },
-  });
-  return [DEMO_SONG_META, ...rows.map(mapDbRowToMeta)];
+  if (isEphemeralServerless()) {
+    return [DEMO_SONG_META];
+  }
+  try {
+    const rows = await prisma.song.findMany({
+      orderBy: { createdAt: "desc" },
+    });
+    return [DEMO_SONG_META, ...rows.map(mapDbRowToMeta)];
+  } catch (err) {
+    // Graceful fallback on serverless hosts (e.g. Vercel) without a persistent SQLite file.
+    console.warn("listAllSongs fell back to demo song:", err instanceof Error ? err.message : err);
+    return [DEMO_SONG_META];
+  }
 }
 
 export async function getSongMetaById(id: string): Promise<SongMeta | null> {
   if (id === "demo") return DEMO_SONG_META;
-  const row = await prisma.song.findUnique({ where: { id } });
-  return row ? mapDbRowToMeta(row) : null;
+  if (isEphemeralServerless()) {
+    return null;
+  }
+  try {
+    const row = await prisma.song.findUnique({ where: { id } });
+    return row ? mapDbRowToMeta(row) : null;
+  } catch (err) {
+    console.warn("getSongMetaById failed:", err instanceof Error ? err.message : err);
+    return null;
+  }
 }

@@ -6,12 +6,16 @@ import {
   UPLOAD_COOKIE_NAME,
   verifyPasswordConstantTime,
 } from "@/lib/auth";
+import { isEphemeralServerless } from "@/lib/storage";
+
+export const runtime = "nodejs";
 
 export async function GET(req: Request) {
   const status = isUploadRequestAuthorized(req);
   return NextResponse.json({
     configured: status.configured,
     authenticated: status.authorized,
+    serverlessReadOnly: isEphemeralServerless(),
   });
 }
 

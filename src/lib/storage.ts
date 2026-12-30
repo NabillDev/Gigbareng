@@ -11,6 +11,10 @@ export interface SongStorage {
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
 const SAFE_REL_SEGMENT_RE = /^[a-zA-Z0-9._-]+$/;
 
+export function isEphemeralServerless(): boolean {
+  return process.env.VERCEL === "1" && !process.env.SONG_STORAGE_DIR;
+}
+
 export function getStorageRoot(): string {
   return process.env.SONG_STORAGE_DIR
     ? path.resolve(process.env.SONG_STORAGE_DIR)

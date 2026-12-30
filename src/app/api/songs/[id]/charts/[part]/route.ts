@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { isUploadRequestAuthorized } from "@/lib/auth";
-import { songStorage } from "@/lib/storage";
+import { isEphemeralServerless, songStorage } from "@/lib/storage";
 import { ALL_PARTS, type ChartNote, type InstrumentPart } from "@/lib/types";
+
+export const runtime = "nodejs";
 
 const VALID_PARTS = new Set<string>(ALL_PARTS);
 
@@ -31,6 +33,16 @@ export async function PUT(
   req: Request,
   context: { params: Promise<{ id: string; part: string }> },
 ) {
+  if (isEphemeralServerless()) {
+    return NextResponse.json(
+      {
+        error:
+          "Saving charts to local disk is disabled on Vercel serverless hosting.",
+      },
+      { status: 501 },
+    );
+  }
+
   const auth = isUploadRequestAuthorized(req);
   if (!auth.configured) {
     return NextResponse.json(
