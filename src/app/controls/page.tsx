@@ -113,7 +113,7 @@ export default function ControlsPage() {
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">
-              Solo Play
+              Songs
             </Link>
             <Link href="/multiplayer" className="nav-link">
               Multiplayer
@@ -243,7 +243,7 @@ export default function ControlsPage() {
             Reset All Defaults
           </button>
           <Link href="/" className="btn btn-primary">
-            Back to Solo Play
+            Back to Songs
           </Link>
         </div>
       </main>

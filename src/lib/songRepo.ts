@@ -1,4 +1,7 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { prisma } from "./db.ts";
+import { getStorageRoot } from "./storage.ts";
 import { ALL_PARTS, type InstrumentPart, type SongMeta } from "./types.ts";
 
 export const DEMO_SONG_META: SongMeta = {
@@ -7,12 +10,26 @@ export const DEMO_SONG_META: SongMeta = {
   artist: "Synthesized Test Stems",
   durationMs: 48000,
   offsetMs: 0,
+  bpm: 120,
   parts: ["drums", "bass", "rhythm", "keys", "lead"],
   hasBacking: false,
   source: "demo",
 };
 
 const VALID_PARTS = new Set<string>(ALL_PARTS);
+
+function readStoredBpm(songId: string): number | undefined {
+  try {
+    const metaPath = path.join(getStorageRoot(), songId, "song.json");
+    const parsed = JSON.parse(readFileSync(metaPath, "utf-8")) as { bpm?: unknown };
+    if (typeof parsed.bpm === "number" && Number.isFinite(parsed.bpm) && parsed.bpm > 0) {
+      return parsed.bpm;
+    }
+  } catch {
+    // Missing or unreadable sidecar song.json is fine.
+  }
+  return undefined;
+}
 
 function mapDbRowToMeta(row: {
   id: string;
@@ -52,6 +69,7 @@ function mapDbRowToMeta(row: {
     artist: row.artist,
     durationMs: row.durationMs,
     offsetMs: row.offsetMs,
+    bpm: readStoredBpm(row.id),
     parts,
     stemFiles,
     backingFile: row.backingFile ?? undefined,

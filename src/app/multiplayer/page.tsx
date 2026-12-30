@@ -458,7 +458,7 @@ export default function MultiplayerPage() {
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">
-              Solo Play
+              Songs
             </Link>
             <Link href="/multiplayer" className="nav-link" aria-current="page">
               Multiplayer

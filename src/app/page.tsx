@@ -1,307 +1,89 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ResultsView } from "@/components/ResultsView";
-import { NoteHighwayController } from "@/game/highway";
-import { BandAudioEngine } from "@/lib/audioEngine";
-import { loadAudioOffsetMs } from "@/lib/calibration";
-import {
-  cloneDefaultKeyBindings,
-  formatKeyLabel,
-  loadKeyBindings,
-} from "@/lib/keybindings";
-import {
-  type ChartDifficulty,
-  DIFFICULTIES,
-  thinChartNotes,
-} from "@/lib/difficulty";
-import { simulateBotResult } from "@/lib/scoring";
-import { loadSongPackage, getSongAssetBasePath } from "@/lib/songLoader";
-import {
-  ALL_PARTS,
-  type GameStatus,
-  getControlLayoutForPart,
-  type HudSnapshot,
-  type InstrumentPart,
-  type KeyBindings,
-  type LoadedSong,
-  PART_LABELS,
-  type PartResult,
-  type SongMeta,
-} from "@/lib/types";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PART_LABELS, type SongMeta } from "@/lib/types";
 
-const INITIAL_HUD: HudSnapshot = {
-  status: "loading",
-  score: 0,
-  combo: 0,
-  multiplier: 1,
-  maxCombo: 0,
-  perfect: 0,
-  good: 0,
-  miss: 0,
-  accuracy: 0,
-  lastJudgment: null,
-  lastJudgmentDeltaMs: null,
-  lastJudgmentSeq: 0,
-  isPartMuted: false,
-  songTimeMs: 0,
-  durationMs: 0,
-  progress: 0,
-};
-
-function formatClock(ms: number): string {
-  const totalSec = Math.max(0, Math.floor(ms / 1000));
+function formatDuration(ms: number): string {
+  const totalSec = Math.max(0, Math.round(ms / 1000));
   const m = Math.floor(totalSec / 60);
   const s = totalSec % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export default function PlayPage() {
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const audioRef = useRef<BandAudioEngine | null>(null);
-  const highwayRef = useRef<NoteHighwayController | null>(null);
-  const songRef = useRef<LoadedSong | null>(null);
-  const selectedPartRef = useRef<InstrumentPart>("lead");
+export default function HomePage() {
+  const router = useRouter();
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [song, setSong] = useState<LoadedSong | null>(null);
-  const [songList, setSongList] = useState<SongMeta[]>([]);
-  const [selectedSongId, setSelectedSongId] = useState<string>("demo");
-  const [selectedPart, setSelectedPart] = useState<InstrumentPart>("lead");
-  const [difficulty, setDifficulty] = useState<ChartDifficulty>("Normal");
-  const [status, setStatus] = useState<GameStatus>("loading");
-  const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
+  const [songs, setSongs] = useState<SongMeta[]>([]);
+  const [query, setQuery] = useState("");
+  const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [deviceOffsetMs, setDeviceOffsetMs] = useState(0);
-  const [keyBindings, setKeyBindings] = useState<KeyBindings>(() =>
-    cloneDefaultKeyBindings(),
-  );
-  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
-  const [results, setResults] = useState<PartResult[] | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
+  const [privateLocked, setPrivateLocked] = useState(false);
 
-  const difficultyRef = useRef<ChartDifficulty>("Normal");
-  songRef.current = song;
-  selectedPartRef.current = selectedPart;
-  difficultyRef.current = difficulty;
+  const fetchSongs = useCallback(async () => {
+    setLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch("/api/songs");
+      if (!res.ok) {
+        throw new Error(`Could not load songs (${res.status}).`);
+      }
+      const data = (await res.json()) as {
+        songs?: SongMeta[];
+        privateListingLocked?: boolean;
+      };
+      setSongs(data.songs ?? []);
+      setPrivateLocked(Boolean(data.privateListingLocked));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load song library.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const syncHighwayChart = useCallback(
-    (
-      loadedSong: LoadedSong,
-      part: InstrumentPart,
-      diff: ChartDifficulty,
-      offsetMs: number,
-      bindings: KeyBindings,
-      nextStatus: GameStatus,
-    ) => {
-      const controller = highwayRef.current;
-      if (!controller) return;
-      const chart = loadedSong.charts[part];
-      if (!chart) {
-        setErrorMsg(`Missing chart for ${PART_LABELS[part]}.`);
-        setStatus("error");
+  // Preserve old /?song=<id> links by redirecting directly to /play?song=<id>.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const songParam = params.get("song");
+    if (songParam) {
+      router.replace(`/play?song=${encodeURIComponent(songParam)}`);
+      return;
+    }
+    void fetchSongs();
+  }, [fetchSongs, router]);
+
+  // Press "/" to focus the search box quickly.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT")
+      ) {
         return;
       }
-      const layout = getControlLayoutForPart(part);
-      controller.configure({
-        part,
-        layout,
-        bindings: bindings[layout],
-        notes: thinChartNotes(chart.notes, diff),
-        durationMs: loadedSong.meta.durationMs,
-        songOffsetMs: loadedSong.meta.offsetMs,
-        deviceOffsetMs: offsetMs,
-        bpm: loadedSong.meta.bpm,
-        status: nextStatus,
-      });
-    },
-    [],
-  );
-
-  // Initialize audio engine and canvas highway controller once.
-  useEffect(() => {
-    setDeviceOffsetMs(loadAudioOffsetMs());
-    setKeyBindings(loadKeyBindings());
-
-    const audio = new BandAudioEngine();
-    audioRef.current = audio;
-
-    if (canvasRef.current) {
-      const controller = new NoteHighwayController({
-        canvas: canvasRef.current,
-        audioEngine: audio,
-        onHudUpdate: (snapshot) => {
-          setHud(snapshot);
-        },
-        onSongEnd: (snapshot) => {
-          setHud(snapshot);
-          const currentSong = songRef.current;
-          const activePart = selectedPartRef.current;
-          if (currentSong) {
-            const bandResults: PartResult[] = currentSong.meta.parts.map((part) => {
-              const notes = currentSong.charts[part]?.notes ?? [];
-              if (part === activePart) {
-                return {
-                  part,
-                  role: "you",
-                  score: snapshot.score,
-                  combo: snapshot.combo,
-                  multiplier: snapshot.multiplier,
-                  maxCombo: snapshot.maxCombo,
-                  perfect: snapshot.perfect,
-                  good: snapshot.good,
-                  miss: snapshot.miss,
-                  accuracy: snapshot.accuracy,
-                  totalNotes: thinChartNotes(notes, difficultyRef.current).length,
-                };
-              }
-              return simulateBotResult(part, notes);
-            });
-            setResults(bandResults);
-          }
-          setStatus("ended");
-        },
-      });
-      highwayRef.current = controller;
-    }
-
-    return () => {
-      highwayRef.current?.destroy();
-      highwayRef.current = null;
-      audio.dispose();
-      audioRef.current = null;
+      event.preventDefault();
+      searchInputRef.current?.focus();
     };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // Fetch available songs (demo + uploaded) and read optional ?song= param.
-  useEffect(() => {
-    let cancelled = false;
-    const params = new URLSearchParams(window.location.search);
-    const initialId = params.get("song");
-    if (initialId) {
-      setSelectedSongId(initialId);
-    }
-    fetch("/api/songs")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { songs?: SongMeta[] } | null) => {
-        if (!cancelled && data?.songs) {
-          setSongList(data.songs);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  // Load selected song metadata, charts, and audio stems.
-  useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      const audio = audioRef.current;
-      if (!audio) return;
-      setStatus("loading");
-      setErrorMsg(null);
-      const basePath = getSongAssetBasePath(selectedSongId);
-      try {
-        const loadedSong = await loadSongPackage(basePath);
-        if (cancelled) return;
-        setLoadProgress({ loaded: 0, total: loadedSong.meta.parts.length });
-        await audio.preloadSong(loadedSong.meta, basePath, (loaded, total) => {
-          if (!cancelled) {
-            setLoadProgress({ loaded, total });
-          }
-        });
-        if (cancelled) return;
-        const offset = loadAudioOffsetMs();
-        const savedBindings = loadKeyBindings();
-        const nextPart = loadedSong.meta.parts.includes(selectedPartRef.current)
-          ? selectedPartRef.current
-          : loadedSong.meta.parts[0];
-        setSelectedPart(nextPart);
-        setDeviceOffsetMs(offset);
-        setKeyBindings(savedBindings);
-        setSong(loadedSong);
-        setResults(null);
-        setStatus("ready");
-        syncHighwayChart(loadedSong, nextPart, difficultyRef.current, offset, savedBindings, "ready");
-      } catch (err) {
-        if (cancelled) return;
-        const message =
-          err instanceof Error ? err.message : "Failed to load the song.";
-        setErrorMsg(message);
-        setStatus("error");
-      }
-    }
-    void load();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSongId, reloadNonce, syncHighwayChart]);
-
-  const handleSelectPart = (part: InstrumentPart) => {
-    if (status === "playing" || !song) return;
-    setSelectedPart(part);
-    setResults(null);
-    syncHighwayChart(song, part, difficulty, deviceOffsetMs, keyBindings, "ready");
-    setStatus("ready");
-  };
-
-  const handleSelectDifficulty = (diff: ChartDifficulty) => {
-    if (status === "playing" || !song) return;
-    setDifficulty(diff);
-    setResults(null);
-    syncHighwayChart(song, selectedPart, diff, deviceOffsetMs, keyBindings, "ready");
-    setStatus("ready");
-  };
-
-  const handleStart = async () => {
-    const audio = audioRef.current;
-    const controller = highwayRef.current;
-    if (!audio || !controller || !song) return;
-
-    // Blur focused buttons so Space hits drum kick instead of re-activating a button.
-    if (document.activeElement instanceof HTMLElement) {
-      document.activeElement.blur();
-    }
-
-    setErrorMsg(null);
-    setResults(null);
-    controller.stop("ready");
-    const latestOffset = loadAudioOffsetMs();
-    const latestBindings = loadKeyBindings();
-    setDeviceOffsetMs(latestOffset);
-    setKeyBindings(latestBindings);
-    syncHighwayChart(song, selectedPart, difficulty, latestOffset, latestBindings, "ready");
-
-    try {
-      await audio.startAll(5.0);
-      controller.start();
-      setStatus("playing");
-    } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Audio playback could not start.";
-      setErrorMsg(message);
-      setStatus("error");
-    }
-  };
-
-  const handleStop = () => {
-    audioRef.current?.stop();
-    setResults(null);
-    if (song) {
-      syncHighwayChart(song, selectedPart, difficulty, deviceOffsetMs, keyBindings, "ready");
-    } else {
-      highwayRef.current?.stop("ready");
-    }
-    setStatus("ready");
-  };
-
-  const isPlaying = status === "playing";
-  const isLoading = status === "loading";
-  const isReady = status === "ready" || status === "ended";
-  const activeLayout = getControlLayoutForPart(selectedPart);
-  const activeKeysLabel = keyBindings[activeLayout].map(formatKeyLabel).join(" ");
+  const filteredSongs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return songs;
+    return songs.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.artist.toLowerCase().includes(q) ||
+        s.parts.some((p) => PART_LABELS[p].toLowerCase().includes(q)),
+    );
+  }, [songs, query]);
 
   return (
     <div className="shell">
@@ -313,7 +95,7 @@ export default function PlayPage() {
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link" aria-current="page">
-              Solo Play
+              Songs
             </Link>
             <Link href="/multiplayer" className="nav-link">
               Multiplayer
@@ -331,254 +113,121 @@ export default function PlayPage() {
         </div>
       </header>
 
-      <main className="stage-main">
-        <aside className="console-col" aria-label="Song controls and score">
-          <div className="song-head">
-            <h1>{song ? song.meta.title : "Loading song"}</h1>
-            <p className="song-meta">
-              {song ? song.meta.artist : "Loading package..."}
-            </p>
-            {songList.length > 1 && (
-              <div className="song-picker-wrap">
-                <label htmlFor="solo-song-select" className="sr-only">
-                  Choose song
-                </label>
-                <select
-                  id="solo-song-select"
-                  className="text-input song-select-compact"
-                  value={selectedSongId}
-                  disabled={isPlaying}
-                  onChange={(e) => {
-                    audioRef.current?.stop();
-                    setSelectedSongId(e.target.value);
-                  }}
-                >
-                  {songList.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.title}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
+      <main className="home-main">
+        <section className="home-head">
+          <h1>Choose a song</h1>
+          <p>
+            Search by title, artist, or instrument. While playing, press{" "}
+            <kbd className="kbd mono">Esc</kbd> anytime to pause or return here.
+          </p>
+        </section>
 
-          {status === "loading" && (
-            <div className="state-banner" role="status" aria-live="polite">
-              Decoding stems ({loadProgress.loaded} of {loadProgress.total})
-            </div>
-          )}
-
-          {status === "error" && (
-            <div className="state-banner state-banner-error" role="alert">
-              <p>{errorMsg ?? "Unable to load song assets."}</p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setReloadNonce((n) => n + 1)}
-              >
-                Retry Loading
-              </button>
-            </div>
-          )}
-
-          <div>
-            <span className="section-label" id="part-picker-label">
-              Instrument part (keys {activeKeysLabel})
-            </span>
-            <div
-              className="part-grid"
-              role="group"
-              aria-labelledby="part-picker-label"
-            >
-              {(song?.meta.parts ?? ALL_PARTS).map((part) => (
-                <button
-                  key={part}
-                  type="button"
-                  className="part-btn"
-                  aria-pressed={selectedPart === part}
-                  disabled={isPlaying || isLoading || !song}
-                  onClick={() => handleSelectPart(part)}
-                >
-                  {PART_LABELS[part]}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <span className="section-label" id="difficulty-label">
-              Difficulty
-            </span>
-            <div
-              className="diff-row"
-              role="group"
-              aria-labelledby="difficulty-label"
-            >
-              {DIFFICULTIES.map((diff) => (
-                <button
-                  key={diff}
-                  type="button"
-                  className="part-btn diff-btn"
-                  aria-pressed={difficulty === diff}
-                  disabled={isPlaying || isLoading || !song}
-                  onClick={() => handleSelectDifficulty(diff)}
-                >
-                  {diff}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="transport">
+        <section className="home-search-bar" aria-label="Search songs">
+          <label htmlFor="song-search-input" className="sr-only">
+            Search songs by title, artist, or instrument
+          </label>
+          <input
+            ref={searchInputRef}
+            id="song-search-input"
+            type="search"
+            className="text-input search-input"
+            placeholder="Search songs or artists (press /)"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && query) {
+                setQuery("");
+              }
+            }}
+          />
+          {query && (
             <button
               type="button"
-              className="btn btn-primary"
-              disabled={!isReady}
-              onClick={() => void handleStart()}
+              className="btn btn-secondary"
+              onClick={() => {
+                setQuery("");
+                searchInputRef.current?.focus();
+              }}
             >
-              {status === "ended" ? "Play Again" : "Start Song"}
+              Clear
             </button>
-            <div className="transport-row">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={!isPlaying}
-                onClick={handleStop}
-              >
-                Stop
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={!isPlaying}
-                onClick={() => void handleStart()}
-              >
-                Restart
-              </button>
-            </div>
-          </div>
-
-          <section className="hud-strip" aria-label="Live score">
-            <div className="hud-primary">
-              <span className="hud-label">Score</span>
-              <span className="hud-score tabular">
-                {hud.score.toLocaleString()}
-              </span>
-            </div>
-            <div>
-              <span className="hud-label">Combo</span>
-              <span className="hud-value tabular">{hud.combo}</span>
-            </div>
-            <div>
-              <span className="hud-label">Multiplier</span>
-              <span className="hud-value tabular">x{hud.multiplier}</span>
-            </div>
-            <div className="hud-primary hud-counts tabular">
-              <span>
-                Perfect <strong>{hud.perfect}</strong>
-              </span>
-              <span>
-                Good <strong>{hud.good}</strong>
-              </span>
-              <span>
-                Miss <strong>{hud.miss}</strong>
-              </span>
-            </div>
-          </section>
-
-          <section aria-label="Band stems">
-            <span className="section-label">Band</span>
-            <div className="stem-list">
-              {(song?.meta.parts ?? ALL_PARTS).map((part) => {
-                const isMine = part === selectedPart;
-                const muted = isMine && hud.isPartMuted && isPlaying;
-                return (
-                  <div
-                    key={part}
-                    className={`stem-row ${isMine ? "stem-row-active" : ""} ${
-                      muted ? "stem-row-muted" : ""
-                    }`}
-                  >
-                    <span className="stem-name">
-                      {PART_LABELS[part]}{" "}
-                      <span
-                        className={`stem-role mono ${
-                          isMine ? "stem-role-you" : ""
-                        }`}
-                      >
-                        {isMine ? "YOU" : "BOT"}
-                      </span>
-                    </span>
-                    <span
-                      className={`stem-state mono ${
-                        muted
-                          ? "stem-state-muted"
-                          : isPlaying
-                            ? "stem-state-live"
-                            : ""
-                      }`}
-                    >
-                      {muted ? "MUTED" : isPlaying ? "LIVE" : "READY"}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-
-          <div className="offset-line">
-            <span className="mono tabular">
-              Offset: {deviceOffsetMs > 0 ? `+${deviceOffsetMs}` : deviceOffsetMs} ms
-            </span>
-            <span className="offset-links">
-              <Link href="/controls" className="offset-link">
-                Keys
-              </Link>
-              <Link href="/calibration" className="offset-link">
-                Calibrate
-              </Link>
-            </span>
-          </div>
-        </aside>
-
-        <section className="highway-col" aria-label="Note highway">
-          <div className="progress-row mono tabular">
-            <span>{formatClock(hud.songTimeMs)}</span>
-            <div
-              className="progress-track"
-              role="progressbar"
-              aria-label="Song progress"
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-valuenow={Math.round(hud.progress * 100)}
-            >
-              <div
-                className="progress-fill"
-                style={{ width: `${Math.min(100, Math.max(0, hud.progress * 100))}%` }}
-              />
-            </div>
-            <span>{formatClock(song?.meta.durationMs ?? 0)}</span>
-          </div>
-
-          <div className="canvas-frame">
-            <canvas
-              ref={canvasRef}
-              className="highway-canvas"
-              aria-label={`${PART_LABELS[selectedPart]} note highway controlled by keys ${activeKeysLabel}`}
-            />
-            {status === "ended" && results && song && (
-              <div className="results-overlay">
-                <ResultsView
-                  songTitle={song.meta.title}
-                  results={results}
-                  onPlayAgain={() => void handleStart()}
-                  onChangePart={handleStop}
-                />
-              </div>
-            )}
-          </div>
+          )}
         </section>
+
+        <div className="home-meta-row mono tabular">
+          <span>
+            {loading
+              ? "Loading library..."
+              : `${filteredSongs.length} of ${songs.length} ${songs.length === 1 ? "song" : "songs"}`}
+          </span>
+          {privateLocked && (
+            <Link href="/upload" className="offset-link">
+              Unlock private uploads
+            </Link>
+          )}
+        </div>
+
+        {errorMsg && (
+          <div className="state-banner state-banner-error" role="alert">
+            <p>{errorMsg}</p>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => void fetchSongs()}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {!loading && !errorMsg && filteredSongs.length === 0 && (
+          <div className="state-banner home-empty" role="status">
+            <p>
+              {query
+                ? `No songs match "${query}".`
+                : "No songs found in this library yet."}
+            </p>
+            <div className="cal-actions">
+              {query ? (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setQuery("")}
+                >
+                  Clear Search
+                </button>
+              ) : (
+                <Link href="/upload" className="btn btn-primary">
+                  Upload a Song
+                </Link>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!loading && !errorMsg && filteredSongs.length > 0 && (
+          <div className="song-catalog" role="list" aria-label="Available songs">
+            {filteredSongs.map((song) => (
+              <article key={song.id} className="song-card" role="listitem">
+                <div className="song-card-info">
+                  <h2 className="song-card-title">{song.title}</h2>
+                  <p className="song-card-artist">{song.artist}</p>
+                  <div className="song-card-details mono tabular">
+                    <span>{formatDuration(song.durationMs)}</span>
+                    {song.bpm ? <span>{Math.round(song.bpm)} BPM</span> : null}
+                    <span>{song.parts.map((p) => PART_LABELS[p]).join(" / ")}</span>
+                  </div>
+                </div>
+                <Link
+                  href={`/play?song=${encodeURIComponent(song.id)}`}
+                  className="btn btn-primary song-card-play"
+                >
+                  Play
+                </Link>
+              </article>
+            ))}
+          </div>
+        )}
       </main>
     </div>
   );

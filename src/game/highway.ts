@@ -183,6 +183,29 @@ export class NoteHighwayController {
     this.pushHud(this.getSongTimeMs(), true);
   }
 
+  pause(): void {
+    if (this.status !== "playing") return;
+    this.detachInput();
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    this.pressedLanes.clear();
+    for (const note of this.activeHolds.values()) {
+      note.holding = false;
+    }
+    this.activeHolds.clear();
+    this.renderFrame(this.getSongTimeMs());
+  }
+
+  resume(): void {
+    if (this.status !== "playing") return;
+    this.attachInput();
+    if (this.rafId === null) {
+      this.rafId = window.requestAnimationFrame(this.loop);
+    }
+  }
+
   stop(nextStatus: GameStatus = "ready"): void {
     this.detachInput();
     if (this.rafId !== null) {

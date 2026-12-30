@@ -228,7 +228,7 @@ export default function TapRecorderPage() {
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">
-              Solo Play
+              Songs
             </Link>
             <Link href="/multiplayer" className="nav-link">
               Multiplayer
@@ -385,7 +385,7 @@ export default function TapRecorderPage() {
                   Save Chart & Offset
                 </button>
                 <Link
-                  href={`/?song=${encodeURIComponent(song.id)}`}
+                  href={`/play?song=${encodeURIComponent(song.id)}`}
                   className="btn btn-secondary"
                 >
                   Play Song

@@ -171,7 +171,7 @@ export default function CalibrationPage() {
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">
-              Solo Play
+              Songs
             </Link>
             <Link href="/multiplayer" className="nav-link">
               Multiplayer
@@ -325,7 +325,7 @@ export default function CalibrationPage() {
               Reset to 0 ms
             </button>
             <Link href="/" className="btn btn-secondary">
-              Back to Solo Play
+              Back to Songs
             </Link>
           </div>
 

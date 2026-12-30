@@ -74,3 +74,15 @@
 ### Manual Checks Needed
 - Installed natively on this Apple Silicon Mac inside `stem-separator/.venv` (Python 3.14.7 arm64, `torch 2.16.0` with `mps: True`, `torchaudio 2.11.1`, `demucs 4.1.0`, `numpy 2.6.0`, `fastapi 0.170.4`, `uvicorn 0.58.0`, `python-multipart 0.0.37`). Added `numpy>=2.0.0` to `requirements.txt` after verifying `demucs.separate` requires it.
 - Run `separate.py` on a real MP3 (first run will download the `htdemucs_6s` model weights) and confirm all 6 stems together sound close to the original, then run `server.py`, preview Mute/Solo on `http://127.0.0.1:8000`, download the ZIP, and upload it into BandRoom `/upload`.
+
+## Home Song Search, `/play` Route & `Esc` Pause Menu — Committed
+
+**Date:** 2026-12-30
+
+### Completed
+- Replaced `/` with a dedicated **Home Song Search** page (`src/app/page.tsx`, `2.16 kB`): live search by title/artist/part (`/` shortcut to focus, `Esc` to clear), real duration/BPM/parts metadata, loading/empty/error states, and legacy `/?song=<id>` redirect to `/play?song=<id>`.
+- Moved the Solo Play game to `/play` (`src/app/play/page.tsx`) and added a visible **`Menu (Esc)`** button, **`Change song`** link, and **`Escape`** Pause/Menu overlay (`Resume (Esc)`, `Restart Song`, `Back to Song Search`) backed by `AudioContext.suspend()` / `resume()` so pausing preserves exact stem sync.
+- Updated `src/lib/songRepo.ts` to expose stored `bpm` in listings and `src/app/api/songs/route.ts` to support explicit `PUBLIC_SONG_LIST=true` opt-in in local `.env` (production remains private by default).
+- Updated top nav labels across pages (`Solo Play` -> `Songs`) and play links in `/upload` and `/upload/[id]/record`.
+- Imported **Aku Milikmu** (`Dewa 19`, `7dd18af0f0264f11`, `5:33`, `vocals.ogg` + `other.ogg` mixed into `backing.ogg`) into local SQLite + `storage/songs/` (gitignored) and generated tempo-synced charts at `68.00 BPM` (`drums: 799`, `bass: 238`, `keys: 151`, `lead: 422`).
+- Verified: `npm test` **19/19 passed**, `typecheck` passed, clean `next build` (`12/12` pages), `impeccable detect: []`, and browser QA confirmed `/` search filtering/empty state, `/play?song=7dd18af0f0264f11` 5-second countdown, `Esc` Pause menu, and clean return to `/` with zero console errors and zero 404s across `45` requests.

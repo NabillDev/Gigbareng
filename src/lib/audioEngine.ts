@@ -42,6 +42,18 @@ export class BandAudioEngine {
     return ctx;
   }
 
+  async pause(): Promise<void> {
+    if (this.ctx && this.playing && this.ctx.state === "running") {
+      await this.ctx.suspend();
+    }
+  }
+
+  async resumePlayback(): Promise<void> {
+    if (this.ctx && this.playing && this.ctx.state === "suspended") {
+      await this.ctx.resume();
+    }
+  }
+
   getCurrentTimeSec(): number {
     return this.ctx ? this.ctx.currentTime : 0;
   }

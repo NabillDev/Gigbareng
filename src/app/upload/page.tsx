@@ -214,7 +214,7 @@ export default function UploadPage() {
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">
-              Solo Play
+              Songs
             </Link>
             <Link href="/multiplayer" className="nav-link">
               Multiplayer
@@ -312,7 +312,7 @@ export default function UploadPage() {
             </p>
             <div className="cal-actions">
               <Link
-                href={`/?song=${encodeURIComponent(uploadResult.song.id)}`}
+                href={`/play?song=${encodeURIComponent(uploadResult.song.id)}`}
                 className="btn btn-primary"
               >
                 Play Song
@@ -545,7 +545,7 @@ export default function UploadPage() {
                 </span>
                 <span className="offset-links">
                   <Link
-                    href={`/?song=${encodeURIComponent(s.id)}`}
+                    href={`/play?song=${encodeURIComponent(s.id)}`}
                     className="offset-link"
                   >
                     Play

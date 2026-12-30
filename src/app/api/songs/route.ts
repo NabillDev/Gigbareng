@@ -5,8 +5,9 @@ import { DEMO_SONG_META, listAllSongs } from "@/lib/songRepo";
 export async function GET(req: Request) {
   try {
     const auth = isUploadRequestAuthorized(req);
-    // Keep uploaded songs private: only return the demo song unless unlocked.
-    if (!auth.authorized) {
+    const allowPublicLibrary = process.env.PUBLIC_SONG_LIST === "true";
+    // Keep uploaded songs private unless unlocked or explicitly enabled in local .env.
+    if (!auth.authorized && !allowPublicLibrary) {
       return NextResponse.json({
         songs: [DEMO_SONG_META],
         privateListingLocked: true,
