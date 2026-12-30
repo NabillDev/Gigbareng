@@ -173,6 +173,9 @@ export default function CalibrationPage() {
             <Link href="/" className="nav-link">
               Solo Play
             </Link>
+            <Link href="/controls" className="nav-link">
+              Controls
+            </Link>
             <Link href="/calibration" className="nav-link" aria-current="page">
               Calibration
             </Link>

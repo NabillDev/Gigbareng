@@ -1,18 +1,23 @@
 import type { BandAudioEngine } from "../lib/audioEngine.ts";
 import {
+  DEFAULT_KEY_BINDINGS,
+  formatKeyLabel,
+  normalizeKeyToken,
+} from "../lib/keybindings.ts";
+import {
   applyHoldTicks,
   applyJudgment,
+  calculateAccuracy,
   computeHoldTicksElapsed,
   createInitialScoreState,
   EARLY_MISS_WINDOW_MS,
   GOOD_WINDOW_MS,
   judgeTimingDelta,
   LANE_COUNT,
-  LANE_KEYS,
-  LANE_LABELS,
 } from "../lib/scoring.ts";
 import type {
   ChartNote,
+  ControlLayout,
   GameStatus,
   HudSnapshot,
   InstrumentPart,
@@ -41,14 +46,25 @@ interface HighwayOptions {
   onSongEnd: (snapshot: HudSnapshot) => void;
 }
 
-const LANE_COLORS = ["#E85D2A", "#E6A82E", "#4EA87E", "#4C92D4", "#C968A2"];
-const LANE_BG_TINTS = [
+const MELODIC_COLORS = ["#E85D2A", "#E6A82E", "#4EA87E", "#4C92D4", "#C968A2"];
+const MELODIC_TINTS = [
   "rgba(232, 93, 42, 0.14)",
   "rgba(230, 168, 46, 0.13)",
   "rgba(78, 168, 126, 0.13)",
   "rgba(76, 146, 212, 0.13)",
   "rgba(201, 104, 162, 0.13)",
 ];
+
+// Drums: lane 0 = full-width kick bar, lanes 1..4 = snare, hi-hat, tom, cymbal columns.
+const DRUM_COLORS = ["#E85D2A", "#E45E4F", "#E6A82E", "#4C92D4", "#4EA87E"];
+const DRUM_TINTS = [
+  "rgba(232, 93, 42, 0.14)",
+  "rgba(228, 94, 79, 0.14)",
+  "rgba(230, 168, 46, 0.13)",
+  "rgba(76, 146, 212, 0.13)",
+  "rgba(78, 168, 126, 0.13)",
+];
+const DRUM_PAD_NAMES = ["Snare", "Hi-hat", "Tom", "Cymbal"];
 
 const LOOKAHEAD_MS = 1850;
 const PAST_VISIBLE_MS = 220;
@@ -64,6 +80,8 @@ export class NoteHighwayController {
 
   private notes: RuntimeNote[] = [];
   private activePart: InstrumentPart = "lead";
+  private layout: ControlLayout = "melodic";
+  private bindings: string[] = [...DEFAULT_KEY_BINDINGS.melodic];
   private songOffsetMs = 0;
   private deviceOffsetMs = 0;
   private durationMs = 48000;
@@ -112,6 +130,8 @@ export class NoteHighwayController {
 
   configure(params: {
     part: InstrumentPart;
+    layout: ControlLayout;
+    bindings: string[];
     notes: ChartNote[];
     durationMs: number;
     songOffsetMs: number;
@@ -119,11 +139,14 @@ export class NoteHighwayController {
     status?: GameStatus;
   }): void {
     this.activePart = params.part;
+    this.layout = params.layout;
+    this.bindings = [...params.bindings];
     this.durationMs = params.durationMs;
     this.songOffsetMs = params.songOffsetMs;
     this.deviceOffsetMs = params.deviceOffsetMs;
     this.notes = params.notes.map((n) => ({
       ...n,
+      durationMs: params.layout === "drums" ? 0 : n.durationMs,
       judged: false,
       judgment: null,
       holdTicksAwarded: 0,
@@ -204,17 +227,26 @@ export class NoteHighwayController {
     this.activeHolds.clear();
   }
 
+  private findLaneForEvent(event: KeyboardEvent): number {
+    const token = normalizeKeyToken(event.key, event.code);
+    return this.bindings.indexOf(token);
+  }
+
   private handleKeyDown(event: KeyboardEvent): void {
     if (this.status !== "playing") return;
     if (event.repeat || event.metaKey || event.ctrlKey || event.altKey) return;
 
     const target = event.target as HTMLElement | null;
-    if (target && (target.tagName === "INPUT" || target.tagName === "SELECT" || target.tagName === "TEXTAREA")) {
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "SELECT" ||
+        target.tagName === "TEXTAREA")
+    ) {
       return;
     }
 
-    const key = event.key.toLowerCase();
-    const lane = (LANE_KEYS as readonly string[]).indexOf(key);
+    const lane = this.findLaneForEvent(event);
     if (lane === -1) return;
 
     event.preventDefault();
@@ -226,8 +258,7 @@ export class NoteHighwayController {
   }
 
   private handleKeyUp(event: KeyboardEvent): void {
-    const key = event.key.toLowerCase();
-    const lane = (LANE_KEYS as readonly string[]).indexOf(key);
+    const lane = this.findLaneForEvent(event);
     if (lane === -1) return;
 
     this.pressedLanes.delete(lane);
@@ -380,6 +411,11 @@ export class NoteHighwayController {
     return {
       status: this.status,
       ...this.scoreState,
+      accuracy: calculateAccuracy(
+        this.scoreState.perfect,
+        this.scoreState.good,
+        this.scoreState.miss,
+      ),
       lastJudgment: this.lastJudgment,
       lastJudgmentDeltaMs: this.lastJudgmentDeltaMs,
       lastJudgmentSeq: this.lastJudgmentSeq,
@@ -420,44 +456,60 @@ export class NoteHighwayController {
     const ctx = this.ctx;
     const w = this.width;
     const h = this.height;
+    const isDrums = this.layout === "drums";
+    const columnCount = isDrums ? 4 : LANE_COUNT;
+    const colors = isDrums ? DRUM_COLORS : MELODIC_COLORS;
+    const tints = isDrums ? DRUM_TINTS : MELODIC_TINTS;
 
     ctx.clearRect(0, 0, w, h);
 
-    // Stage floor backdrop
     ctx.fillStyle = "#12100E";
     ctx.fillRect(0, 0, w, h);
 
     const trackW = Math.min(w - 48, 560);
     const trackX = Math.round((w - trackW) / 2);
-    const laneW = trackW / LANE_COUNT;
-    const hitY = h - 92;
+    const colW = trackW / columnCount;
+    const hitY = isDrums ? h - 122 : h - 92;
 
-    // Slight top recess shadow border for highway bed
     ctx.fillStyle = "#1A1714";
     ctx.fillRect(trackX, 0, trackW, h);
 
-    // Active lane highlight strips on key press
-    for (let lane = 0; lane < LANE_COUNT; lane += 1) {
-      if (this.pressedLanes.has(lane)) {
-        ctx.fillStyle = LANE_BG_TINTS[lane];
-        ctx.fillRect(trackX + lane * laneW, 0, laneW, hitY);
+    // Highlight pressed lanes
+    if (isDrums) {
+      if (this.pressedLanes.has(0)) {
+        ctx.fillStyle = DRUM_TINTS[0];
+        ctx.fillRect(trackX, hitY - 16, trackW, 32);
+      }
+      for (let col = 0; col < 4; col += 1) {
+        if (this.pressedLanes.has(col + 1)) {
+          ctx.fillStyle = tints[col + 1];
+          ctx.fillRect(trackX + col * colW, 0, colW, hitY);
+        }
+      }
+    } else {
+      for (let lane = 0; lane < LANE_COUNT; lane += 1) {
+        if (this.pressedLanes.has(lane)) {
+          ctx.fillStyle = tints[lane];
+          ctx.fillRect(trackX + lane * colW, 0, colW, hitY);
+        }
       }
     }
 
-    // Muted stem visual tint across the highway when a Miss silences the player's part
     if (this.isPartMuted && this.status === "playing") {
       ctx.fillStyle = "rgba(180, 52, 42, 0.14)";
       ctx.fillRect(trackX, 0, trackW, h);
     }
 
-    // Subtle beat guide lines synced strictly to songTimeMs
+    // Beat guide lines
     const firstBeat = Math.floor((songTimeMs - PAST_VISIBLE_MS) / BEAT_MS) * BEAT_MS;
     for (let beatMs = firstBeat; beatMs <= songTimeMs + LOOKAHEAD_MS; beatMs += BEAT_MS) {
       if (beatMs < 0) continue;
       const y = this.timeToY(beatMs, songTimeMs, hitY);
       if (y < 0 || y > hitY + 12) continue;
       const isBarLine = Math.round(beatMs / BEAT_MS) % 4 === 0;
-      ctx.strokeStyle = isBarLine ? "rgba(244, 239, 230, 0.18)" : "rgba(244, 239, 230, 0.06)";
+      ctx.strokeStyle = isBarLine
+        ? "rgba(244, 239, 230, 0.18)"
+        : "rgba(244, 239, 230, 0.06)";
       ctx.lineWidth = isBarLine ? 1.5 : 1;
       ctx.beginPath();
       ctx.moveTo(trackX, y);
@@ -468,8 +520,8 @@ export class NoteHighwayController {
     // Vertical lane dividers
     ctx.strokeStyle = "rgba(244, 239, 230, 0.10)";
     ctx.lineWidth = 1;
-    for (let i = 0; i <= LANE_COUNT; i += 1) {
-      const x = trackX + i * laneW;
+    for (let i = 0; i <= columnCount; i += 1) {
+      const x = trackX + i * colW;
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, h);
@@ -490,41 +542,103 @@ export class NoteHighwayController {
     ctx.fillStyle = "#F4EFE6";
     ctx.fillRect(trackX, hitY - 2, trackW, 4);
 
-    // Receptor pads and keycap labels below hit line
-    const padInset = Math.max(8, laneW * 0.11);
+    // Draw drum kick bars behind pad notes so simultaneous kick+snare hits stay clear.
+    const padInset = Math.max(8, colW * 0.11);
+    const noteH = 20;
+    if (isDrums) {
+      for (const note of this.notes) {
+        if (note.lane !== 0) continue;
+        if (note.timeMs < songTimeMs - PAST_VISIBLE_MS) continue;
+        if (note.timeMs > songTimeMs + LOOKAHEAD_MS) break;
+        if (note.judged && note.judgment !== "miss") continue;
+
+        const y = this.timeToY(note.timeMs, songTimeMs, hitY);
+        const missed = note.judgment === "miss";
+        ctx.fillStyle = missed ? "#6E302B" : DRUM_COLORS[0];
+        ctx.fillRect(trackX + 6, y - 6, trackW - 12, 12);
+        ctx.fillStyle = missed ? "rgba(244,239,230,0.22)" : "rgba(255,250,242,0.72)";
+        ctx.fillRect(trackX + 18, y - 3, trackW - 36, 3);
+      }
+    }
+
+    // Receptors and keycaps
     const padH = 44;
     const padY = hitY + 16;
-    for (let lane = 0; lane < LANE_COUNT; lane += 1) {
-      const x = trackX + lane * laneW;
-      const pressed = this.pressedLanes.has(lane);
-      const color = LANE_COLORS[lane];
+    for (let col = 0; col < columnCount; col += 1) {
+      const laneIdx = isDrums ? col + 1 : col;
+      const x = trackX + col * colW;
+      const pressed = this.pressedLanes.has(laneIdx);
+      const color = colors[laneIdx];
+      const keyText = formatKeyLabel(this.bindings[laneIdx] ?? "");
 
-      // Receptor strike slot right on the hit line
       ctx.fillStyle = pressed ? color : "rgba(244, 239, 230, 0.08)";
-      ctx.fillRect(x + padInset, hitY - 11, laneW - padInset * 2, 22);
+      ctx.fillRect(x + padInset, hitY - 11, colW - padInset * 2, 22);
       ctx.strokeStyle = pressed ? "#F4EFE6" : color;
       ctx.lineWidth = pressed ? 2 : 1.5;
-      ctx.strokeRect(x + padInset, hitY - 11, laneW - padInset * 2, 22);
+      ctx.strokeRect(x + padInset, hitY - 11, colW - padInset * 2, 22);
 
-      // Keycap block
       ctx.fillStyle = pressed ? color : "#25211D";
       ctx.strokeStyle = pressed ? color : "#5C544C";
       ctx.lineWidth = 1.5;
-      roundRect(ctx, x + padInset, padY + (pressed ? 2 : 0), laneW - padInset * 2, padH, 6);
+      roundRect(ctx, x + padInset, padY + (pressed ? 2 : 0), colW - padInset * 2, padH, 6);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = pressed ? "#141210" : "#F4EFE6";
-      ctx.font = '700 18px "Overpass Mono", ui-monospace, monospace';
+      ctx.font =
+        keyText.length > 2
+          ? '700 13px "Overpass Mono", ui-monospace, monospace'
+          : '700 17px "Overpass Mono", ui-monospace, monospace';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(LANE_LABELS[lane], x + laneW / 2, padY + padH / 2 + (pressed ? 2 : 0));
+      ctx.fillText(
+        keyText,
+        x + colW / 2,
+        padY + (isDrums ? 18 : padH / 2) + (pressed ? 2 : 0),
+      );
+
+      if (isDrums) {
+        ctx.fillStyle = pressed ? "#141210" : "#C2B8AA";
+        ctx.font = '600 10px "Archivo", system-ui, sans-serif';
+        ctx.fillText(DRUM_PAD_NAMES[col], x + colW / 2, padY + 34 + (pressed ? 2 : 0));
+      }
+    }
+
+    // Full-width kick pedal keycap below drum pads
+    if (isDrums) {
+      const kickPressed = this.pressedLanes.has(0);
+      const kickKey = formatKeyLabel(this.bindings[0] ?? "space");
+      const kickY = padY + padH + 10;
+      const kickH = 34;
+      ctx.fillStyle = kickPressed ? DRUM_COLORS[0] : "#25211D";
+      ctx.strokeStyle = kickPressed ? DRUM_COLORS[0] : "#7B7065";
+      ctx.lineWidth = 1.5;
+      roundRect(
+        ctx,
+        trackX + padInset,
+        kickY + (kickPressed ? 2 : 0),
+        trackW - padInset * 2,
+        kickH,
+        6,
+      );
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = kickPressed ? "#141210" : "#F4EFE6";
+      ctx.font = '700 13px "Overpass Mono", ui-monospace, monospace';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(
+        `Kick: ${kickKey}`,
+        w / 2,
+        kickY + kickH / 2 + (kickPressed ? 2 : 0),
+      );
     }
 
     // Notes and hold sustain bars
-    const noteH = 20;
-    const tailInset = Math.max(20, laneW * 0.34);
+    const tailInset = Math.max(20, colW * 0.34);
     for (const note of this.notes) {
+      if (isDrums && note.lane === 0) continue;
       const noteEndMs = note.timeMs + note.durationMs;
       if (noteEndMs < songTimeMs - PAST_VISIBLE_MS) continue;
       if (note.timeMs > songTimeMs + LOOKAHEAD_MS) break;
@@ -535,9 +649,12 @@ export class NoteHighwayController {
         continue;
       }
 
-      const laneX = trackX + note.lane * laneW;
+      const col = isDrums ? note.lane - 1 : note.lane;
+      if (col < 0 || col >= columnCount) continue;
+
+      const laneX = trackX + col * colW;
       const headY = this.timeToY(note.timeMs, songTimeMs, hitY);
-      const color = LANE_COLORS[note.lane];
+      const color = colors[note.lane] ?? colors[0];
       const missed = note.judgment === "miss";
 
       if (note.durationMs > 0) {
@@ -553,7 +670,7 @@ export class NoteHighwayController {
             ctx,
             laneX + tailInset,
             tailTopY,
-            laneW - tailInset * 2,
+            colW - tailInset * 2,
             tailBottomY - tailTopY,
             5,
           );
@@ -567,22 +684,20 @@ export class NoteHighwayController {
         }
       }
 
-      // Draw head gem unless it is already being held past the hit line
       if (!note.holding && headY >= -noteH && headY <= h) {
         ctx.fillStyle = missed ? "#6E302B" : color;
         roundRect(
           ctx,
           laneX + padInset,
           headY - noteH / 2,
-          laneW - padInset * 2,
+          colW - padInset * 2,
           noteH,
           5,
         );
         ctx.fill();
 
-        // Crisp top highlight bar for fast peripheral reading
         ctx.fillStyle = missed ? "rgba(244,239,230,0.22)" : "rgba(255,250,242,0.72)";
-        ctx.fillRect(laneX + padInset + 6, headY - noteH / 2 + 3, laneW - padInset * 2 - 12, 4);
+        ctx.fillRect(laneX + padInset + 6, headY - noteH / 2 + 3, colW - padInset * 2 - 12, 4);
       }
     }
 
@@ -590,21 +705,29 @@ export class NoteHighwayController {
     this.bursts = this.bursts.filter((b) => songTimeMs - b.bornTimeMs < 240);
     for (const burst of this.bursts) {
       const age = (songTimeMs - burst.bornTimeMs) / 240;
-      const cx = trackX + burst.lane * laneW + laneW / 2;
-      const radius = 16 + age * 28;
-      ctx.strokeStyle =
+      const stroke =
         burst.judgment === "perfect"
           ? `rgba(244, 239, 230, ${1 - age})`
           : burst.judgment === "good"
             ? `rgba(230, 168, 46, ${1 - age})`
             : `rgba(216, 76, 62, ${1 - age})`;
+      ctx.strokeStyle = stroke;
       ctx.lineWidth = 3 * (1 - age * 0.6);
-      ctx.beginPath();
-      ctx.arc(cx, hitY, radius, 0, Math.PI * 2);
-      ctx.stroke();
+
+      if (isDrums && burst.lane === 0) {
+        const inset = age * 12;
+        ctx.strokeRect(trackX + 6 + inset, hitY - 8 - age * 6, trackW - 12 - inset * 2, 16 + age * 12);
+      } else {
+        const col = isDrums ? burst.lane - 1 : burst.lane;
+        const cx = trackX + col * colW + colW / 2;
+        const radius = 16 + age * 28;
+        ctx.beginPath();
+        ctx.arc(cx, hitY, radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
 
-    // On-canvas judgment readout right above the hit line
+    // On-canvas judgment readout
     const jAge = songTimeMs - this.lastJudgmentTimeMs;
     if (this.lastJudgment && this.status === "playing" && jAge >= 0 && jAge < 650) {
       const alpha = jAge > 450 ? 1 - (jAge - 450) / 200 : 1;
@@ -636,7 +759,6 @@ export class NoteHighwayController {
       ctx.restore();
     }
 
-    // Explicit muted indicator on the canvas edge
     if (this.isPartMuted && this.status === "playing") {
       ctx.fillStyle = "#B4342A";
       roundRect(ctx, w / 2 - 86, 18, 172, 30, 4);
@@ -648,9 +770,14 @@ export class NoteHighwayController {
       ctx.fillText(`${this.activePart.toUpperCase()} STEM MUTED`, w / 2, 33);
     }
 
-    // Idle / ready cue inside canvas before pressing Play
     if (this.status === "ready" || this.status === "idle") {
-      ctx.fillStyle = "rgba(18, 16, 14, 0.72)";
+      const hintKeys = isDrums
+        ? `Kick: ${formatKeyLabel(this.bindings[0])}  |  ${this.bindings
+            .slice(1)
+            .map(formatKeyLabel)
+            .join("  ")}`
+        : `Keys: ${this.bindings.map(formatKeyLabel).join("  ")}`;
+      ctx.fillStyle = "rgba(18, 16, 14, 0.78)";
       ctx.fillRect(trackX, hitY - 168, trackW, 74);
       ctx.fillStyle = "#F4EFE6";
       ctx.font = '600 16px "Archivo", system-ui, sans-serif';
@@ -659,25 +786,7 @@ export class NoteHighwayController {
       ctx.fillText("Press Start Song to begin", w / 2, hitY - 139);
       ctx.fillStyle = "#C7BEB2";
       ctx.font = '500 13px "Overpass Mono", ui-monospace, monospace';
-      ctx.fillText("Keys: A  S  D  J  K", w / 2, hitY - 114);
-    }
-
-    // End overlay message (full results screen lands in Stage 2)
-    if (this.status === "ended") {
-      ctx.fillStyle = "rgba(18, 16, 14, 0.80)";
-      ctx.fillRect(trackX, hitY - 180, trackW, 92);
-      ctx.fillStyle = "#F4EFE6";
-      ctx.font = '700 20px "Archivo", system-ui, sans-serif';
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("Song finished", w / 2, hitY - 148);
-      ctx.fillStyle = "#C7BEB2";
-      ctx.font = '500 14px "Overpass Mono", ui-monospace, monospace';
-      ctx.fillText(
-        `Score ${this.scoreState.score.toLocaleString()}  |  Max combo ${this.scoreState.maxCombo}`,
-        w / 2,
-        hitY - 118,
-      );
+      ctx.fillText(hintKeys, w / 2, hitY - 114);
     }
   }
 }

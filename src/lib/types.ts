@@ -1,7 +1,11 @@
 export type InstrumentPart = "drums" | "lead" | "rhythm" | "bass" | "keys";
 
-// Dedicated drum layout (Space D F J K) lands in Stage 2.
-export type MelodicPart = Exclude<InstrumentPart, "drums">;
+export type ControlLayout = "melodic" | "drums";
+
+export type KeyBindings = {
+  melodic: string[];
+  drums: string[];
+};
 
 export interface ChartNote {
   timeMs: number;
@@ -48,6 +52,7 @@ export interface HudSnapshot {
   perfect: number;
   good: number;
   miss: number;
+  accuracy: number;
   lastJudgment: Judgment | null;
   lastJudgmentDeltaMs: number | null;
   lastJudgmentSeq: number;
@@ -67,11 +72,19 @@ export interface ScoreState {
   miss: number;
 }
 
-export const MELODIC_PARTS: readonly MelodicPart[] = [
-  "lead",
-  "rhythm",
+export interface PartResult extends ScoreState {
+  part: InstrumentPart;
+  role: "you" | "bot";
+  accuracy: number;
+  totalNotes: number;
+}
+
+export const ALL_PARTS: readonly InstrumentPart[] = [
+  "drums",
   "bass",
+  "rhythm",
   "keys",
+  "lead",
 ] as const;
 
 export const PART_LABELS: Record<InstrumentPart, string> = {
@@ -81,3 +94,9 @@ export const PART_LABELS: Record<InstrumentPart, string> = {
   keys: "Keys",
   lead: "Lead",
 };
+
+export const DRUM_LANE_NAMES = ["Kick", "Snare", "Hi-hat", "Tom", "Cymbal"] as const;
+
+export function getControlLayoutForPart(part: InstrumentPart): ControlLayout {
+  return part === "drums" ? "drums" : "melodic";
+}

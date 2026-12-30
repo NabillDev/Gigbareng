@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   applyHoldTicks,
   applyJudgment,
+  calculateAccuracy,
   computeCalibrationOffsetMs,
   computeHoldTicksElapsed,
   createInitialScoreState,
@@ -14,7 +15,9 @@ import {
   MAX_MULTIPLIER,
   PERFECT_POINTS,
   PERFECT_WINDOW_MS,
+  simulateBotResult,
 } from "./scoring.ts";
+import { assignLaneKey, formatKeyLabel } from "./keybindings.ts";
 
 test("judgeTimingDelta respects +-45ms Perfect and +-100ms Good boundaries", () => {
   assert.equal(judgeTimingDelta(0), "perfect");
@@ -85,4 +88,39 @@ test("computeCalibrationOffsetMs averages valid samples and ignores outliers", (
   assert.equal(computeCalibrationOffsetMs([420, -500]), null);
   assert.equal(computeCalibrationOffsetMs([20, 40, 30, 800]), 30);
   assert.equal(computeCalibrationOffsetMs([-15, -25, -20]), -20);
+});
+
+test("calculateAccuracy weights Perfect 1.0 and Good 0.6", () => {
+  assert.equal(calculateAccuracy(0, 0, 0), 0);
+  assert.equal(calculateAccuracy(10, 0, 0), 100);
+  assert.equal(calculateAccuracy(5, 5, 0), 80);
+  assert.equal(calculateAccuracy(1, 0, 2), 33.3);
+});
+
+test("simulateBotResult computes deterministic 100% Perfect score with holds on melodic only", () => {
+  const notes = [
+    { timeMs: 1000, lane: 0, durationMs: 0 },
+    { timeMs: 1500, lane: 1, durationMs: 500 },
+  ];
+  const leadBot = simulateBotResult("lead", notes);
+  assert.equal(leadBot.role, "bot");
+  assert.equal(leadBot.accuracy, 100);
+  assert.equal(leadBot.perfect, 2);
+  assert.equal(leadBot.miss, 0);
+  assert.equal(leadBot.score, PERFECT_POINTS * 2 + 5 * HOLD_TICK_POINTS);
+
+  const drumBot = simulateBotResult("drums", notes);
+  assert.equal(drumBot.score, PERFECT_POINTS * 2);
+});
+
+test("assignLaneKey swaps conflicting keys and formats Space cleanly", () => {
+  const initial = ["space", "d", "f", "j", "k"];
+  const swapped = assignLaneKey(initial, 1, " ", "Space");
+  assert.deepEqual(swapped, ["d", "space", "f", "j", "k"]);
+  assert.equal(formatKeyLabel("space"), "Space");
+  assert.equal(formatKeyLabel("a"), "A");
+  assert.equal(formatKeyLabel("arrowleft"), "Left");
+
+  const updated = assignLaneKey(initial, 4, "L");
+  assert.deepEqual(updated, ["space", "d", "f", "j", "l"]);
 });

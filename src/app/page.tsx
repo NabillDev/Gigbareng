@@ -2,17 +2,27 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ResultsView } from "@/components/ResultsView";
 import { NoteHighwayController } from "@/game/highway";
 import { BandAudioEngine } from "@/lib/audioEngine";
 import { loadAudioOffsetMs } from "@/lib/calibration";
+import {
+  cloneDefaultKeyBindings,
+  formatKeyLabel,
+  loadKeyBindings,
+} from "@/lib/keybindings";
+import { simulateBotResult } from "@/lib/scoring";
 import { loadSongPackage } from "@/lib/songLoader";
 import {
+  ALL_PARTS,
   type GameStatus,
+  getControlLayoutForPart,
   type HudSnapshot,
+  type InstrumentPart,
+  type KeyBindings,
   type LoadedSong,
-  MELODIC_PARTS,
-  type MelodicPart,
   PART_LABELS,
+  type PartResult,
 } from "@/lib/types";
 
 const INITIAL_HUD: HudSnapshot = {
@@ -24,6 +34,7 @@ const INITIAL_HUD: HudSnapshot = {
   perfect: 0,
   good: 0,
   miss: 0,
+  accuracy: 0,
   lastJudgment: null,
   lastJudgmentDeltaMs: null,
   lastJudgmentSeq: 0,
@@ -44,18 +55,33 @@ export default function PlayPage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<BandAudioEngine | null>(null);
   const highwayRef = useRef<NoteHighwayController | null>(null);
+  const songRef = useRef<LoadedSong | null>(null);
+  const selectedPartRef = useRef<InstrumentPart>("lead");
 
   const [song, setSong] = useState<LoadedSong | null>(null);
-  const [selectedPart, setSelectedPart] = useState<MelodicPart>("lead");
+  const [selectedPart, setSelectedPart] = useState<InstrumentPart>("lead");
   const [status, setStatus] = useState<GameStatus>("loading");
   const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deviceOffsetMs, setDeviceOffsetMs] = useState(0);
+  const [keyBindings, setKeyBindings] = useState<KeyBindings>(() =>
+    cloneDefaultKeyBindings(),
+  );
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [results, setResults] = useState<PartResult[] | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
+  songRef.current = song;
+  selectedPartRef.current = selectedPart;
+
   const syncHighwayChart = useCallback(
-    (loadedSong: LoadedSong, part: MelodicPart, offsetMs: number, nextStatus: GameStatus) => {
+    (
+      loadedSong: LoadedSong,
+      part: InstrumentPart,
+      offsetMs: number,
+      bindings: KeyBindings,
+      nextStatus: GameStatus,
+    ) => {
       const controller = highwayRef.current;
       if (!controller) return;
       const chart = loadedSong.charts[part];
@@ -64,8 +90,11 @@ export default function PlayPage() {
         setStatus("error");
         return;
       }
+      const layout = getControlLayoutForPart(part);
       controller.configure({
         part,
+        layout,
+        bindings: bindings[layout],
         notes: chart.notes,
         durationMs: loadedSong.meta.durationMs,
         songOffsetMs: loadedSong.meta.offsetMs,
@@ -78,8 +107,8 @@ export default function PlayPage() {
 
   // Initialize audio engine and canvas highway controller once.
   useEffect(() => {
-    const savedOffset = loadAudioOffsetMs();
-    setDeviceOffsetMs(savedOffset);
+    setDeviceOffsetMs(loadAudioOffsetMs());
+    setKeyBindings(loadKeyBindings());
 
     const audio = new BandAudioEngine();
     audioRef.current = audio;
@@ -93,6 +122,30 @@ export default function PlayPage() {
         },
         onSongEnd: (snapshot) => {
           setHud(snapshot);
+          const currentSong = songRef.current;
+          const activePart = selectedPartRef.current;
+          if (currentSong) {
+            const bandResults: PartResult[] = currentSong.meta.parts.map((part) => {
+              const notes = currentSong.charts[part]?.notes ?? [];
+              if (part === activePart) {
+                return {
+                  part,
+                  role: "you",
+                  score: snapshot.score,
+                  combo: snapshot.combo,
+                  multiplier: snapshot.multiplier,
+                  maxCombo: snapshot.maxCombo,
+                  perfect: snapshot.perfect,
+                  good: snapshot.good,
+                  miss: snapshot.miss,
+                  accuracy: snapshot.accuracy,
+                  totalNotes: notes.length,
+                };
+              }
+              return simulateBotResult(part, notes);
+            });
+            setResults(bandResults);
+          }
           setStatus("ended");
         },
       });
@@ -126,10 +179,13 @@ export default function PlayPage() {
         });
         if (cancelled) return;
         const offset = loadAudioOffsetMs();
+        const savedBindings = loadKeyBindings();
         setDeviceOffsetMs(offset);
+        setKeyBindings(savedBindings);
         setSong(loadedSong);
+        setResults(null);
         setStatus("ready");
-        syncHighwayChart(loadedSong, selectedPart, offset, "ready");
+        syncHighwayChart(loadedSong, selectedPartRef.current, offset, savedBindings, "ready");
       } catch (err) {
         if (cancelled) return;
         const message =
@@ -142,14 +198,13 @@ export default function PlayPage() {
     return () => {
       cancelled = true;
     };
-    // Intentionally reloads only on retry.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadNonce]);
+  }, [reloadNonce, syncHighwayChart]);
 
-  const handleSelectPart = (part: MelodicPart) => {
+  const handleSelectPart = (part: InstrumentPart) => {
     if (status === "playing" || !song) return;
     setSelectedPart(part);
-    syncHighwayChart(song, part, deviceOffsetMs, "ready");
+    setResults(null);
+    syncHighwayChart(song, part, deviceOffsetMs, keyBindings, "ready");
     setStatus("ready");
   };
 
@@ -158,11 +213,19 @@ export default function PlayPage() {
     const controller = highwayRef.current;
     if (!audio || !controller || !song) return;
 
+    // Blur focused buttons so Space hits drum kick instead of re-activating a button.
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+
     setErrorMsg(null);
+    setResults(null);
     controller.stop("ready");
     const latestOffset = loadAudioOffsetMs();
+    const latestBindings = loadKeyBindings();
     setDeviceOffsetMs(latestOffset);
-    syncHighwayChart(song, selectedPart, latestOffset, "ready");
+    setKeyBindings(latestBindings);
+    syncHighwayChart(song, selectedPart, latestOffset, latestBindings, "ready");
 
     try {
       await audio.startAll(0.35);
@@ -178,8 +241,9 @@ export default function PlayPage() {
 
   const handleStop = () => {
     audioRef.current?.stop();
+    setResults(null);
     if (song) {
-      syncHighwayChart(song, selectedPart, deviceOffsetMs, "ready");
+      syncHighwayChart(song, selectedPart, deviceOffsetMs, keyBindings, "ready");
     } else {
       highwayRef.current?.stop("ready");
     }
@@ -189,6 +253,8 @@ export default function PlayPage() {
   const isPlaying = status === "playing";
   const isLoading = status === "loading";
   const isReady = status === "ready" || status === "ended";
+  const activeLayout = getControlLayoutForPart(selectedPart);
+  const activeKeysLabel = keyBindings[activeLayout].map(formatKeyLabel).join(" ");
 
   return (
     <div className="shell">
@@ -201,6 +267,9 @@ export default function PlayPage() {
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link" aria-current="page">
               Solo Play
+            </Link>
+            <Link href="/controls" className="nav-link">
+              Controls
             </Link>
             <Link href="/calibration" className="nav-link">
               Calibration
@@ -239,14 +308,14 @@ export default function PlayPage() {
 
           <div>
             <span className="section-label" id="part-picker-label">
-              Instrument part (keys A S D J K)
+              Instrument part (keys {activeKeysLabel})
             </span>
             <div
               className="part-grid"
               role="group"
               aria-labelledby="part-picker-label"
             >
-              {MELODIC_PARTS.map((part) => (
+              {(song?.meta.parts ?? ALL_PARTS).map((part) => (
                 <button
                   key={part}
                   type="button"
@@ -259,9 +328,6 @@ export default function PlayPage() {
                 </button>
               ))}
             </div>
-            <p className="part-note">
-              Drums stem plays in sync; dedicated drum lane layout arrives in Stage 2.
-            </p>
           </div>
 
           <div className="transport">
@@ -321,39 +387,43 @@ export default function PlayPage() {
             </div>
           </section>
 
-          <section aria-label="Stem mix status">
-            <span className="section-label">Stems</span>
+          <section aria-label="Band stems">
+            <span className="section-label">Band</span>
             <div className="stem-list">
-              {(song?.meta.parts ?? ["drums", "bass", "rhythm", "keys", "lead"]).map(
-                (part) => {
-                  const isMine = part === selectedPart;
-                  const muted = isMine && hud.isPartMuted && isPlaying;
-                  return (
-                    <div
-                      key={part}
-                      className={`stem-row ${isMine ? "stem-row-active" : ""} ${
-                        muted ? "stem-row-muted" : ""
-                      }`}
-                    >
-                      <span>
-                        {PART_LABELS[part]}
-                        {isMine ? " (You)" : ""}
-                      </span>
+              {(song?.meta.parts ?? ALL_PARTS).map((part) => {
+                const isMine = part === selectedPart;
+                const muted = isMine && hud.isPartMuted && isPlaying;
+                return (
+                  <div
+                    key={part}
+                    className={`stem-row ${isMine ? "stem-row-active" : ""} ${
+                      muted ? "stem-row-muted" : ""
+                    }`}
+                  >
+                    <span className="stem-name">
+                      {PART_LABELS[part]}{" "}
                       <span
-                        className={`stem-state mono ${
-                          muted
-                            ? "stem-state-muted"
-                            : isPlaying
-                              ? "stem-state-live"
-                              : ""
+                        className={`stem-role mono ${
+                          isMine ? "stem-role-you" : ""
                         }`}
                       >
-                        {muted ? "MUTED" : isPlaying ? "LIVE" : "READY"}
+                        {isMine ? "YOU" : "BOT"}
                       </span>
-                    </div>
-                  );
-                },
-              )}
+                    </span>
+                    <span
+                      className={`stem-state mono ${
+                        muted
+                          ? "stem-state-muted"
+                          : isPlaying
+                            ? "stem-state-live"
+                            : ""
+                      }`}
+                    >
+                      {muted ? "MUTED" : isPlaying ? "LIVE" : "READY"}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </section>
 
@@ -361,9 +431,14 @@ export default function PlayPage() {
             <span className="mono tabular">
               Offset: {deviceOffsetMs > 0 ? `+${deviceOffsetMs}` : deviceOffsetMs} ms
             </span>
-            <Link href="/calibration" className="offset-link">
-              Adjust offset
-            </Link>
+            <span className="offset-links">
+              <Link href="/controls" className="offset-link">
+                Keys
+              </Link>
+              <Link href="/calibration" className="offset-link">
+                Calibrate
+              </Link>
+            </span>
           </div>
         </aside>
 
@@ -390,8 +465,18 @@ export default function PlayPage() {
             <canvas
               ref={canvasRef}
               className="highway-canvas"
-              aria-label="Five-lane rhythm note highway controlled by keys A, S, D, J, and K"
+              aria-label={`${PART_LABELS[selectedPart]} note highway controlled by keys ${activeKeysLabel}`}
             />
+            {status === "ended" && results && song && (
+              <div className="results-overlay">
+                <ResultsView
+                  songTitle={song.meta.title}
+                  results={results}
+                  onPlayAgain={() => void handleStart()}
+                  onChangePart={handleStop}
+                />
+              </div>
+            )}
           </div>
         </section>
       </main>

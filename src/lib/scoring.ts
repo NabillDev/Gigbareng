@@ -1,4 +1,4 @@
-import type { Judgment, ScoreState } from "./types.ts";
+import type { ChartNote, InstrumentPart, Judgment, PartResult, ScoreState } from "./types.ts";
 
 export const PERFECT_WINDOW_MS = 45;
 export const GOOD_WINDOW_MS = 100;
@@ -10,9 +10,7 @@ export const HOLD_TICK_MS = 100;
 export const HOLD_TICK_POINTS = 10;
 export const MAX_MULTIPLIER = 4;
 
-export const LANE_KEYS = ["a", "s", "d", "j", "k"] as const;
-export const LANE_LABELS = ["A", "S", "D", "J", "K"] as const;
-export const LANE_COUNT = LANE_KEYS.length;
+export const LANE_COUNT = 5;
 
 export function createInitialScoreState(): ScoreState {
   return {
@@ -84,6 +82,35 @@ export function computeHoldTicksElapsed(
     Math.max(0, currentSongTimeMs - noteStartMs),
   );
   return Math.floor(clampedElapsed / HOLD_TICK_MS);
+}
+
+/** Weight Perfect as 1.0 and Good as 0.6 to match the 100/60 point rule. */
+export function calculateAccuracy(perfect: number, good: number, miss: number): number {
+  const total = perfect + good + miss;
+  if (total <= 0) return 0;
+  return Math.round(((perfect + good * 0.6) / total) * 1000) / 10;
+}
+
+/** Deterministic 100% Perfect bot score for unclaimed band parts. */
+export function simulateBotResult(
+  part: InstrumentPart,
+  notes: ChartNote[],
+): PartResult {
+  const sorted = [...notes].sort((a, b) => a.timeMs - b.timeMs || a.lane - b.lane);
+  let state = createInitialScoreState();
+  for (const note of sorted) {
+    state = applyJudgment(state, "perfect");
+    if (part !== "drums" && note.durationMs > 0) {
+      state = applyHoldTicks(state, Math.floor(note.durationMs / HOLD_TICK_MS));
+    }
+  }
+  return {
+    part,
+    role: "bot",
+    ...state,
+    accuracy: calculateAccuracy(state.perfect, state.good, state.miss),
+    totalNotes: sorted.length,
+  };
 }
 
 /** Average valid tap deltas (ms) within +-350 ms to ignore stray clicks. */

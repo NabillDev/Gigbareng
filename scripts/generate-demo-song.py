@@ -124,6 +124,36 @@ def add_drum_hat(buf: list[float], start_s: float, amp: float, rng: random.Rando
         buf[pos] += hp * math.exp(-decay * t) * amp
 
 
+def add_drum_tom(buf: list[float], start_s: float, amp: float, base_freq: float = 135.0):
+    start_i = int(start_s * SAMPLE_RATE)
+    length = int(0.24 * SAMPLE_RATE)
+    phase = 0.0
+    for idx in range(length):
+        pos = start_i + idx
+        if pos >= NUM_SAMPLES:
+            break
+        t = idx / SAMPLE_RATE
+        freq = base_freq * (1.0 + 0.45 * math.exp(-18.0 * t))
+        phase += 2.0 * math.pi * freq / SAMPLE_RATE
+        buf[pos] += math.sin(phase) * math.exp(-11.0 * t) * amp
+
+
+def add_drum_cymbal(buf: list[float], start_s: float, amp: float, rng: random.Random):
+    start_i = int(start_s * SAMPLE_RATE)
+    length = int(0.55 * SAMPLE_RATE)
+    prev = 0.0
+    for idx in range(length):
+        pos = start_i + idx
+        if pos >= NUM_SAMPLES:
+            break
+        t = idx / SAMPLE_RATE
+        n = rng.random() * 2.0 - 1.0
+        hp = n - 0.85 * prev
+        prev = n
+        shimmer = 0.7 + 0.3 * math.sin(2.0 * math.pi * 620.0 * t)
+        buf[pos] += hp * shimmer * math.exp(-5.2 * t) * amp
+
+
 def write_ogg(samples: list[float], path: str):
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
         wav_path = tmp.name
@@ -184,7 +214,11 @@ def main():
         root = BASS_ROOTS[chord_idx]
         bar_ms = bar * 4 * BEAT_MS
 
-        # Drums: steady four-on-the-floor rock groove
+        # Drums: steady four-on-the-floor rock groove with tom fills and phrase crashes
+        if bar in (2, 6, 10, 14, 18, 22):
+            add_drum_cymbal(drums, bar_ms / 1000.0, 0.36, rng)
+            charts["drums"].append({"timeMs": int(bar_ms), "lane": 4, "durationMs": 0})
+
         for step in range(8):
             t_ms = bar_ms + step * (BEAT_MS / 2)
             t_s = t_ms / 1000.0
@@ -193,7 +227,10 @@ def main():
                 add_drum_kick(drums, t_s, 0.72)
                 if bar >= 1:
                     charts["drums"].append({"timeMs": int(t_ms), "lane": 0, "durationMs": 0})
-            if step in (2, 6):
+            if bar >= 3 and bar % 4 == 3 and step in (5, 7):
+                add_drum_tom(drums, t_s, 0.50, 155.0 if step == 5 else 118.0)
+                charts["drums"].append({"timeMs": int(t_ms), "lane": 3, "durationMs": 0})
+            elif step in (2, 6):
                 add_drum_snare(drums, t_s, 0.44, rng)
                 if bar >= 1:
                     charts["drums"].append({"timeMs": int(t_ms), "lane": 1, "durationMs": 0})
