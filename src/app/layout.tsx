@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "BandRoom",
+  title: "Gigbareng",
   description: "Play songs together with friends in synchronized multi-stem rooms.",
 };
 

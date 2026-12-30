@@ -213,7 +213,7 @@ export default function UploadPage() {
         <div className="topbar-inner">
           <Link href="/" className="brand">
             <span className="brand-mark" aria-hidden="true" />
-            <span>BandRoom</span>
+            <span>Gigbareng</span>
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">
@@ -265,7 +265,7 @@ export default function UploadPage() {
               This deployment runs on read-only serverless hosting without
               persistent local disk or SQLite. You can still play the bundled
               demo song right away. To upload custom songs and save charts, run
-              BandRoom with Docker Compose on a VPS (see DEPLOY.md) or connect
+              Gigbareng with Docker Compose on a VPS (see DEPLOY.md) or connect
               Postgres and object storage.
             </p>
             <div className="cal-actions">

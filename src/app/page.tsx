@@ -92,7 +92,7 @@ export default function HomePage() {
         <div className="topbar-inner">
           <Link href="/" className="brand">
             <span className="brand-mark" aria-hidden="true" />
-            <span>BandRoom</span>
+            <span>Gigbareng</span>
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link" aria-current="page">

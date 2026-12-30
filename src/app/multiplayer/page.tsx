@@ -251,7 +251,7 @@ export default function MultiplayerPage() {
       setErrorMsg(
         missingExternalUrl
           ? "Cannot reach the realtime server. On Vercel, deploy server/index.ts separately and set NEXT_PUBLIC_REALTIME_URL (see VERCEL_DEPLOY.md)."
-          : "Cannot reach the BandRoom realtime server on port 4001.",
+          : "Cannot reach the Gigbareng realtime server on port 4001.",
       );
     });
 
@@ -490,7 +490,7 @@ export default function MultiplayerPage() {
         <div className="topbar-inner">
           <Link href="/" className="brand">
             <span className="brand-mark" aria-hidden="true" />
-            <span>BandRoom</span>
+            <span>Gigbareng</span>
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">

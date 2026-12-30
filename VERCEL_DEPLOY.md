@@ -1,6 +1,6 @@
-# Deploy BandRoom on Vercel
+# Deploy Gigbareng on Vercel
 
-BandRoom consists of two parts:
+Gigbareng consists of two parts:
 1. **Next.js web app** (`src/app/`): song search, Solo Play, Controls, Calibration, Upload UI, and Multiplayer client UI.
 2. **Socket.IO realtime server** (`server/index.ts`): manages multiplayer rooms and synchronized starts.
 

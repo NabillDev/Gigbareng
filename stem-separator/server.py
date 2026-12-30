@@ -161,7 +161,7 @@ def create_app() -> Any:
             "  pip install -r stem-separator/requirements.txt"
         ) from exc
 
-    app = FastAPI(title="BandRoom Stem Separator", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Gigbareng Stem Separator", docs_url=None, redoc_url=None)
     manager = JobManager()
 
     @app.get("/", response_class=HTMLResponse)

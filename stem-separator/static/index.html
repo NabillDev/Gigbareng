@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Stem Separator | BandRoom</title>
+  <title>Stem Separator | Gigbareng</title>
   <style>
     :root {
       --bg: #141210;
@@ -292,13 +292,13 @@
   <main class="wrap">
     <section>
       <h1>MP3 to instrument stems</h1>
-      <p>Split one MP3 into six synchronized OGG Vorbis stems with Demucs <span class="mono">htdemucs_6s</span>, preview them in sync with mute and solo, then export a ZIP for BandRoom.</p>
+      <p>Split one MP3 into six synchronized OGG Vorbis stems with Demucs <span class="mono">htdemucs_6s</span>, preview them in sync with mute and solo, then export a ZIP for Gigbareng.</p>
     </section>
 
     <section class="panel">
       <h2>Known limits</h2>
       <ul class="limits">
-        <li>Lead and rhythm guitar cannot be separated; Demucs outputs one <span class="mono">guitar</span> stem (assign it to lead or rhythm in BandRoom).</li>
+        <li>Lead and rhythm guitar cannot be separated; Demucs outputs one <span class="mono">guitar</span> stem (assign it to lead or rhythm in Gigbareng).</li>
         <li>The <span class="mono">piano</span> stem is weak and does not reliably capture synths.</li>
         <li>This tool does not generate note charts.</li>
       </ul>
@@ -497,7 +497,7 @@
       renderStemRows();
       mixerPanel.hidden = false;
       playBtn.disabled = false;
-      showStatus("Separation complete. Preview stems below or download the ZIP for BandRoom.", "ok");
+      showStatus("Separation complete. Preview stems below or download the ZIP for Gigbareng.", "ok");
     }
 
     async function pollJob(jobId) {

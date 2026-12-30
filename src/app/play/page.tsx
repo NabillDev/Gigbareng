@@ -352,7 +352,7 @@ export default function PlayPage() {
         <div className="topbar-inner">
           <Link href="/" className="brand">
             <span className="brand-mark" aria-hidden="true" />
-            <span>BandRoom</span>
+            <span>Gigbareng</span>
           </Link>
           <nav className="nav" aria-label="Main navigation">
             <Link href="/" className="nav-link">
@@ -632,7 +632,7 @@ export default function PlayPage() {
                     {isPlaying ? "Paused" : "Song menu"}
                   </h2>
                   <p className="song-meta">
-                    {song ? `${song.meta.title} (${song.meta.artist})` : "BandRoom"}
+                    {song ? `${song.meta.title} (${song.meta.artist})` : "Gigbareng"}
                   </p>
                   <div className="pause-actions">
                     <button

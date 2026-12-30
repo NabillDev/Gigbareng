@@ -264,5 +264,5 @@ io.on("connection", (socket) => {
 });
 
 httpServer.listen(PORT, () => {
-  console.log(`BandRoom realtime server listening on http://localhost:${PORT}`);
+  console.log(`Gigbareng realtime server listening on http://localhost:${PORT}`);
 });
