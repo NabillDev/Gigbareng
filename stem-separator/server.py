@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Local FastAPI server (127.0.0.1 only) for MP3 stem separation, preview, and ZIP export."""
 
-from __future__ import annotations
-
 import os
 import re
 import threading

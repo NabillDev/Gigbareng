@@ -555,15 +555,17 @@
 
       try {
         const res = await fetch("/api/separate", { method: "POST", body: data });
-        const payload = await res.json();
+        const raw = await res.text();
+        let payload = {};
+        try { payload = JSON.parse(raw); } catch {}
         if (!res.ok) {
-          showStatus(payload.detail || "Upload failed.", "error");
+          showStatus(payload.detail || `Upload failed (HTTP ${res.status}).`, "error");
           submitBtn.disabled = false;
           return;
         }
         pollJob(payload.id);
       } catch {
-        showStatus("Upload failed. Is the local FastAPI server running?", "error");
+        showStatus("Upload failed. Is the local FastAPI server running at http://127.0.0.1:8000?", "error");
         submitBtn.disabled = false;
       }
     });
