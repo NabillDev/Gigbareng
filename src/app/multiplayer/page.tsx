@@ -25,8 +25,7 @@ import type {
   RoomState,
 } from "@/lib/roomTypes";
 import { createRealtimeSocket, runClockSync } from "@/lib/socketClient";
-import { getSongEntry, SONG_CATALOG } from "@/lib/songs";
-import { loadSongPackage } from "@/lib/songLoader";
+import { getSongAssetBasePath, loadSongPackage } from "@/lib/songLoader";
 import {
   getControlLayoutForPart,
   type HudSnapshot,
@@ -34,6 +33,7 @@ import {
   type KeyBindings,
   type LoadedSong,
   PART_LABELS,
+  type SongMeta,
 } from "@/lib/types";
 
 const INITIAL_HUD: HudSnapshot = {
@@ -81,6 +81,7 @@ export default function MultiplayerPage() {
   const [joinCode, setJoinCode] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [room, setRoom] = useState<RoomState | null>(null);
+  const [songCatalog, setSongCatalog] = useState<SongMeta[]>([]);
   const [clockEstimate, setClockEstimate] = useState<ClockEstimate | null>(null);
   const [loadingSong, setLoadingSong] = useState(false);
   const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
@@ -93,8 +94,25 @@ export default function MultiplayerPage() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [waitingResults, setWaitingResults] = useState(false);
 
+  const songCatalogRef = useRef<SongMeta[]>([]);
   roomRef.current = room;
   myIdRef.current = myId;
+  songCatalogRef.current = songCatalog;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/songs")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { songs?: SongMeta[] } | null) => {
+        if (!cancelled && data?.songs) {
+          setSongCatalog(data.songs);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const ensureAudio = useCallback(() => {
     if (!audioRef.current) {
@@ -106,9 +124,10 @@ export default function MultiplayerPage() {
   const syncTeammateMutes = useCallback((nextRoom: RoomState) => {
     const audio = audioRef.current;
     if (!audio || nextRoom.phase !== "playing") return;
-    const entry = getSongEntry(nextRoom.songId);
-    if (!entry) return;
-    for (const part of entry.parts) {
+    audio.setVocalsEnabled(nextRoom.vocalsEnabled);
+    const meta = songCatalogRef.current.find((s) => s.id === nextRoom.songId) ?? loadedSongRef.current?.meta;
+    if (!meta) return;
+    for (const part of meta.parts) {
       const occupant = nextRoom.players.find((p) => p.part === part);
       if (occupant?.id === myIdRef.current) continue;
       if (!occupant) {
@@ -181,7 +200,12 @@ export default function MultiplayerPage() {
           deltaSec >= 0 ? ctx.currentTime + deltaSec : ctx.currentTime + 0.05;
         const lateOffsetSec = deltaSec < 0 ? -deltaSec : 0;
 
-        audio.startAllAt(scheduledAudioTimeSec, lateOffsetSec, mutedAtStart);
+        audio.startAllAt(
+          scheduledAudioTimeSec,
+          lateOffsetSec,
+          mutedAtStart,
+          currentRoom.vocalsEnabled,
+        );
         controller.start();
       } catch (err) {
         setErrorMsg(
@@ -338,8 +362,7 @@ export default function MultiplayerPage() {
   useEffect(() => {
     const songId = room?.songId;
     if (!songId || loadedSongId === songId) return;
-    const entry = getSongEntry(songId);
-    if (!entry) return;
+    const basePath = getSongAssetBasePath(songId);
 
     let cancelled = false;
     async function loadAssets() {
@@ -347,15 +370,15 @@ export default function MultiplayerPage() {
       setErrorMsg(null);
       socketRef.current?.emit("room:assets-loaded", { loaded: false });
       try {
-        const pkg = await loadSongPackage(entry!.basePath);
+        const pkg = await loadSongPackage(basePath);
         if (cancelled) return;
         setLoadProgress({ loaded: 0, total: pkg.meta.parts.length });
-        await ensureAudio().preloadSong(pkg.meta, entry!.basePath, (loaded, total) => {
+        await ensureAudio().preloadSong(pkg.meta, basePath, (loaded, total) => {
           if (!cancelled) setLoadProgress({ loaded, total });
         });
         if (cancelled) return;
         loadedSongRef.current = pkg;
-        setLoadedSongId(entry!.id);
+        setLoadedSongId(pkg.meta.id);
         socketRef.current?.emit("room:assets-loaded", { loaded: true });
       } catch (err) {
         if (cancelled) return;
@@ -434,7 +457,12 @@ export default function MultiplayerPage() {
 
   const me = room?.players.find((p) => p.id === myId) ?? null;
   const isHost = Boolean(room && myId && room.hostId === myId);
-  const currentSong = room ? getSongEntry(room.songId) : undefined;
+  const currentSong = room
+    ? (songCatalog.find((s) => s.id === room.songId) ??
+        (loadedSongRef.current?.meta.id === room.songId
+          ? loadedSongRef.current.meta
+          : undefined))
+    : undefined;
   const connectedPlayers = room?.players.filter((p) => p.connected) ?? [];
 
   let startBlockReason: string | null = null;
@@ -626,7 +654,7 @@ export default function MultiplayerPage() {
                     emitAck("room:set-song", { songId: e.target.value })
                   }
                 >
-                  {SONG_CATALOG.map((s) => (
+                  {songCatalog.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.title}
                     </option>
@@ -647,6 +675,21 @@ export default function MultiplayerPage() {
               />
               <span>Add bots for missing parts</span>
             </label>
+
+            {currentSong?.hasVocals && (
+              <label className="toggle-row" htmlFor="include-vocals-toggle">
+                <input
+                  id="include-vocals-toggle"
+                  type="checkbox"
+                  checked={room.vocalsEnabled}
+                  disabled={!isHost}
+                  onChange={(e) =>
+                    emitAck("room:set-vocals", { enabled: e.target.checked })
+                  }
+                />
+                <span>Include vocals</span>
+              </label>
+            )}
           </section>
 
           <section className="cal-panel">
@@ -858,6 +901,19 @@ export default function MultiplayerPage() {
             >
               Leave Room
             </button>
+
+            {currentSong?.hasVocals && isHost && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                aria-pressed={room.vocalsEnabled}
+                onClick={() =>
+                  emitAck("room:set-vocals", { enabled: !room.vocalsEnabled })
+                }
+              >
+                {room.vocalsEnabled ? "Vocals: On" : "Vocals: Off"}
+              </button>
+            )}
           </aside>
 
           <section className="highway-col" aria-label="Note highway">

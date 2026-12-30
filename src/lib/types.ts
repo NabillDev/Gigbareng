@@ -29,6 +29,8 @@ export interface SongMeta {
   hasBacking?: boolean;
   stemFiles?: Partial<Record<InstrumentPart, string>>;
   backingFile?: string;
+  hasVocals?: boolean;
+  vocalsFile?: string;
   source?: "demo" | "upload" | "zip";
 }
 

@@ -17,6 +17,7 @@ export default function HomePage() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [songs, setSongs] = useState<SongMeta[]>([]);
+  const [vocalsBySong, setVocalsBySong] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -207,25 +208,45 @@ export default function HomePage() {
 
         {!loading && !errorMsg && filteredSongs.length > 0 && (
           <div className="song-catalog" role="list" aria-label="Available songs">
-            {filteredSongs.map((song) => (
-              <article key={song.id} className="song-card" role="listitem">
-                <div className="song-card-info">
-                  <h2 className="song-card-title">{song.title}</h2>
-                  <p className="song-card-artist">{song.artist}</p>
-                  <div className="song-card-details mono tabular">
-                    <span>{formatDuration(song.durationMs)}</span>
-                    {song.bpm ? <span>{Math.round(song.bpm)} BPM</span> : null}
-                    <span>{song.parts.map((p) => PART_LABELS[p]).join(" / ")}</span>
+            {filteredSongs.map((song) => {
+              const vocalsOn = vocalsBySong[song.id] ?? true;
+              const playHref = song.hasVocals
+                ? `/play?song=${encodeURIComponent(song.id)}&vocals=${vocalsOn ? "1" : "0"}`
+                : `/play?song=${encodeURIComponent(song.id)}`;
+              return (
+                <article key={song.id} className="song-card" role="listitem">
+                  <div className="song-card-info">
+                    <h2 className="song-card-title">{song.title}</h2>
+                    <p className="song-card-artist">{song.artist}</p>
+                    <div className="song-card-details mono tabular">
+                      <span>{formatDuration(song.durationMs)}</span>
+                      {song.bpm ? <span>{Math.round(song.bpm)} BPM</span> : null}
+                      <span>{song.parts.map((p) => PART_LABELS[p]).join(" / ")}</span>
+                    </div>
                   </div>
-                </div>
-                <Link
-                  href={`/play?song=${encodeURIComponent(song.id)}`}
-                  className="btn btn-primary song-card-play"
-                >
-                  Play
-                </Link>
-              </article>
-            ))}
+                  <div className="song-card-actions">
+                    {song.hasVocals && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-compact"
+                        aria-pressed={vocalsOn}
+                        onClick={() =>
+                          setVocalsBySong((prev) => ({
+                            ...prev,
+                            [song.id]: !vocalsOn,
+                          }))
+                        }
+                      >
+                        {vocalsOn ? "Vocals: On" : "Vocals: Off"}
+                      </button>
+                    )}
+                    <Link href={playHref} className="btn btn-primary song-card-play">
+                      Play
+                    </Link>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </main>

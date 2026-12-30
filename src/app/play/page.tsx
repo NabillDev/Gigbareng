@@ -72,6 +72,7 @@ export default function PlayPage() {
   const [selectedSongId, setSelectedSongId] = useState<string>("demo");
   const [selectedPart, setSelectedPart] = useState<InstrumentPart>("lead");
   const [difficulty, setDifficulty] = useState<ChartDifficulty>("Normal");
+  const [vocalsEnabled, setVocalsEnabled] = useState(true);
   const [status, setStatus] = useState<GameStatus>("loading");
   const [menuOpen, setMenuOpen] = useState(false);
   const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
@@ -131,6 +132,12 @@ export default function PlayPage() {
     const initialId = params.get("song");
     if (initialId) {
       setSelectedSongId(initialId);
+    }
+    const vocalsParam = params.get("vocals");
+    if (vocalsParam === "0") {
+      setVocalsEnabled(false);
+    } else if (vocalsParam === "1") {
+      setVocalsEnabled(true);
     }
 
     const audio = new BandAudioEngine();
@@ -304,7 +311,7 @@ export default function PlayPage() {
     syncHighwayChart(song, selectedPart, difficulty, latestOffset, latestBindings, "ready");
 
     try {
-      await audio.startAll(5.0);
+      await audio.startAll(5.0, undefined, vocalsEnabled);
       controller.start();
       setStatus("playing");
     } catch (err) {
@@ -325,6 +332,12 @@ export default function PlayPage() {
       highwayRef.current?.stop("ready");
     }
     setStatus("ready");
+  };
+
+  const handleToggleVocals = () => {
+    const next = !vocalsEnabled;
+    setVocalsEnabled(next);
+    audioRef.current?.setVocalsEnabled(next);
   };
 
   const isPlaying = status === "playing";
@@ -434,11 +447,7 @@ export default function PlayPage() {
             <span className="section-label" id="difficulty-label">
               Difficulty
             </span>
-            <div
-              className="diff-row"
-              role="group"
-              aria-labelledby="difficulty-label"
-            >
+            <div className="diff-row" role="group" aria-labelledby="difficulty-label">
               {DIFFICULTIES.map((diff) => (
                 <button
                   key={diff}
@@ -453,6 +462,17 @@ export default function PlayPage() {
               ))}
             </div>
           </div>
+
+          {song?.meta.hasVocals && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact"
+              aria-pressed={vocalsEnabled}
+              onClick={handleToggleVocals}
+            >
+              {vocalsEnabled ? "Vocals: On" : "Vocals: Off"}
+            </button>
+          )}
 
           <div className="transport">
             <button

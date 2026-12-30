@@ -27,13 +27,16 @@ test("session tokens verify when valid and reject tampering or expiry", () => {
   assert.equal(verifySessionToken("bad.token", "my-secret", now), false);
 });
 
-test("RoomManager stores per-player difficulty independently", () => {
+test("RoomManager stores per-player difficulty and vocals toggle", () => {
   const rm = new RoomManager(() => []);
   const code = rm.createRoom("p1", "Alice").room!.code;
   rm.joinRoom("p2", code, "Bob");
   assert.equal(rm.setDifficulty("p1", "Easy").ok, true);
   assert.equal(rm.setDifficulty("p2", "Hard").ok, true);
+  assert.equal(rm.setVocalsEnabled("p2", false).ok, false); // host only
+  assert.equal(rm.setVocalsEnabled("p1", false).ok, true);
   const room = rm.getRoom(code)!;
   assert.equal(room.players.find((p) => p.id === "p1")?.difficulty, "Easy");
   assert.equal(room.players.find((p) => p.id === "p2")?.difficulty, "Hard");
+  assert.equal(room.vocalsEnabled, false);
 });

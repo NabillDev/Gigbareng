@@ -18,17 +18,31 @@ export const DEMO_SONG_META: SongMeta = {
 
 const VALID_PARTS = new Set<string>(ALL_PARTS);
 
-function readStoredBpm(songId: string): number | undefined {
+function readStoredExtras(songId: string): {
+  bpm?: number;
+  hasVocals?: boolean;
+  vocalsFile?: string;
+} {
   try {
     const metaPath = path.join(getStorageRoot(), songId, "song.json");
-    const parsed = JSON.parse(readFileSync(metaPath, "utf-8")) as { bpm?: unknown };
+    const parsed = JSON.parse(readFileSync(metaPath, "utf-8")) as {
+      bpm?: unknown;
+      hasVocals?: unknown;
+      vocalsFile?: unknown;
+    };
+    const out: { bpm?: number; hasVocals?: boolean; vocalsFile?: string } = {};
     if (typeof parsed.bpm === "number" && Number.isFinite(parsed.bpm) && parsed.bpm > 0) {
-      return parsed.bpm;
+      out.bpm = parsed.bpm;
     }
+    if (parsed.hasVocals === true) {
+      out.hasVocals = true;
+      out.vocalsFile =
+        typeof parsed.vocalsFile === "string" ? parsed.vocalsFile : "vocals.ogg";
+    }
+    return out;
   } catch {
-    // Missing or unreadable sidecar song.json is fine.
+    return {};
   }
-  return undefined;
 }
 
 function mapDbRowToMeta(row: {
@@ -63,17 +77,21 @@ function mapDbRowToMeta(row: {
     stemFiles = {};
   }
 
+  const extras = readStoredExtras(row.id);
+
   return {
     id: row.id,
     title: row.title,
     artist: row.artist,
     durationMs: row.durationMs,
     offsetMs: row.offsetMs,
-    bpm: readStoredBpm(row.id),
+    bpm: extras.bpm,
     parts,
     stemFiles,
     backingFile: row.backingFile ?? undefined,
     hasBacking: row.hasBacking,
+    hasVocals: extras.hasVocals,
+    vocalsFile: extras.vocalsFile,
     source:
       row.source === "zip"
         ? "zip"

@@ -25,6 +25,8 @@ export type ChartLookup = (
   part: InstrumentPart,
 ) => ChartNote[];
 
+export type SongPartsLookup = (songId: string) => InstrumentPart[] | null;
+
 interface InternalPlayer extends RoomPlayer {
   disconnectedAtSongMs: number | null;
   wasBotTakeover: boolean;
@@ -35,6 +37,7 @@ interface InternalRoom {
   hostId: string;
   songId: string;
   addBotsForMissingParts: boolean;
+  vocalsEnabled: boolean;
   phase: "lobby" | "playing" | "results";
   startAtServerMs: number | null;
   players: InternalPlayer[];
@@ -93,11 +96,17 @@ export class RoomManager {
   private rooms = new Map<string, InternalRoom>();
   private socketToRoom = new Map<string, string>();
   private getChartNotes: ChartLookup;
+  private getSongParts: SongPartsLookup;
   private randomFn: () => number;
 
-  constructor(getChartNotes: ChartLookup, randomFn: () => number = Math.random) {
+  constructor(
+    getChartNotes: ChartLookup,
+    randomFn: () => number = Math.random,
+    getSongParts: SongPartsLookup = (songId) => getSongEntry(songId)?.parts ?? null,
+  ) {
     this.getChartNotes = getChartNotes;
     this.randomFn = randomFn;
+    this.getSongParts = getSongParts;
   }
 
   private generateCode(): string {
@@ -118,6 +127,7 @@ export class RoomManager {
       hostId: room.hostId,
       songId: room.songId,
       addBotsForMissingParts: room.addBotsForMissingParts,
+      vocalsEnabled: room.vocalsEnabled,
       phase: room.phase,
       startAtServerMs: room.startAtServerMs,
       players: room.players.map((p) => ({
@@ -165,6 +175,7 @@ export class RoomManager {
       hostId: socketId,
       songId: "demo",
       addBotsForMissingParts: true,
+      vocalsEnabled: true,
       phase: "lobby",
       startAtServerMs: null,
       players: [createPlayer(socketId, nickname)],
@@ -221,8 +232,8 @@ export class RoomManager {
     if (room.phase !== "lobby") {
       return { ok: false, error: "Cannot change song while playing." };
     }
-    const entry = getSongEntry(songId);
-    if (!entry) {
+    const parts = this.getSongParts(songId);
+    if (!parts) {
       return { ok: false, error: "Unknown song selected." };
     }
     if (room.songId !== songId) {
@@ -230,7 +241,7 @@ export class RoomManager {
       for (const p of room.players) {
         p.assetsLoaded = false;
         p.ready = false;
-        if (p.part && !entry.parts.includes(p.part)) {
+        if (p.part && !parts.includes(p.part)) {
           p.part = null;
         }
       }
@@ -251,8 +262,8 @@ export class RoomManager {
     if (!player) return { ok: false, error: "Player not in room." };
 
     if (part !== null) {
-      const entry = getSongEntry(room.songId);
-      if (!entry || !entry.parts.includes(part)) {
+      const parts = this.getSongParts(room.songId);
+      if (!parts || !parts.includes(part)) {
         return { ok: false, error: "That part is not available on this song." };
       }
       const claimedByOther = room.players.some(
@@ -310,6 +321,16 @@ export class RoomManager {
       return { ok: false, error: "Cannot change bot settings during a song." };
     }
     room.addBotsForMissingParts = enabled;
+    return { ok: true, room: this.toPublic(room) };
+  }
+
+  setVocalsEnabled(socketId: string, enabled: boolean): RoomActionResult {
+    const room = this.findRoomBySocket(socketId);
+    if (!room) return { ok: false, error: "Room not found." };
+    if (room.hostId !== socketId) {
+      return { ok: false, error: "Only the host can toggle vocals." };
+    }
+    room.vocalsEnabled = enabled;
     return { ok: true, room: this.toPublic(room) };
   }
 
@@ -486,11 +507,11 @@ export class RoomManager {
   }
 
   private buildCanonicalResults(room: InternalRoom): RoomResultRow[] {
-    const entry = getSongEntry(room.songId);
-    if (!entry) return [];
+    const parts = this.getSongParts(room.songId);
+    if (!parts) return [];
 
     const rows: RoomResultRow[] = [];
-    for (const part of entry.parts) {
+    for (const part of parts) {
       const notes = this.getChartNotes(room.songId, part);
       const occupant = room.players.find((p) => p.part === part);
 

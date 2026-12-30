@@ -35,6 +35,7 @@ export interface RoomState {
   hostId: string;
   songId: string;
   addBotsForMissingParts: boolean;
+  vocalsEnabled: boolean;
   phase: RoomPhase;
   startAtServerMs: number | null;
   players: RoomPlayer[];

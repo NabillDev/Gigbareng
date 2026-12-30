@@ -13,6 +13,9 @@ export class BandAudioEngine {
   private activeStems = new Map<InstrumentPart, ActiveStemNode>();
   private backingNode: AudioBufferSourceNode | null = null;
   private backingBuffer: AudioBuffer | null = null;
+  private vocalsNode: AudioBufferSourceNode | null = null;
+  private vocalsGain: GainNode | null = null;
+  private vocalsBuffer: AudioBuffer | null = null;
   private startAudioTimeSec = 0;
   private maxBufferDurationSec = 0;
   private playing = false;
@@ -98,8 +101,19 @@ export class BandAudioEngine {
       }
     }
 
+    // Optional vocals stem toggled independently in Solo and Multiplayer.
+    let nextVocals: AudioBuffer | null = null;
+    if (meta.hasVocals) {
+      const vocalsFile = meta.vocalsFile ?? "vocals.ogg";
+      const vocalsRes = await fetch(`${basePath}/stems/${vocalsFile}`);
+      if (vocalsRes.ok) {
+        nextVocals = await ctx.decodeAudioData(await vocalsRes.arrayBuffer());
+      }
+    }
+
     this.buffers = nextBuffers;
     this.backingBuffer = nextBacking;
+    this.vocalsBuffer = nextVocals;
     this.loadedSongId = meta.id;
     let maxDur = meta.durationMs / 1000;
     for (const buf of nextBuffers.values()) {
@@ -108,18 +122,23 @@ export class BandAudioEngine {
     if (nextBacking) {
       maxDur = Math.max(maxDur, nextBacking.duration);
     }
+    if (nextVocals) {
+      maxDur = Math.max(maxDur, nextVocals.duration);
+    }
     this.maxBufferDurationSec = maxDur;
   }
 
   async startAll(
     startLeadSec = 0.35,
     initiallyMutedParts?: ReadonlySet<InstrumentPart>,
+    includeVocals = true,
   ): Promise<number> {
     const ctx = await this.resume();
     return this.startAllAt(
       ctx.currentTime + Math.max(0.08, startLeadSec),
       0,
       initiallyMutedParts,
+      includeVocals,
     );
   }
 
@@ -131,6 +150,7 @@ export class BandAudioEngine {
     scheduledAudioTimeSec: number,
     initialOffsetSec = 0,
     initiallyMutedParts?: ReadonlySet<InstrumentPart>,
+    includeVocals = true,
   ): number {
     this.stop();
 
@@ -164,7 +184,26 @@ export class BandAudioEngine {
       this.backingNode = backingSource;
     }
 
+    if (this.vocalsBuffer && safeOffset < this.vocalsBuffer.duration) {
+      const vocalsSource = this.ctx.createBufferSource();
+      const vocalsGain = this.ctx.createGain();
+      vocalsSource.buffer = this.vocalsBuffer;
+      vocalsGain.gain.setValueAtTime(includeVocals ? 1 : 0, safeStart);
+      vocalsSource.connect(vocalsGain);
+      vocalsGain.connect(this.masterGain);
+      vocalsSource.start(safeStart, safeOffset);
+      this.vocalsNode = vocalsSource;
+      this.vocalsGain = vocalsGain;
+    }
+
     return safeStart;
+  }
+
+  setVocalsEnabled(enabled: boolean): void {
+    const ctx = this.ctx;
+    if (!this.vocalsGain || !ctx) return;
+    this.vocalsGain.gain.cancelScheduledValues(ctx.currentTime);
+    this.vocalsGain.gain.setTargetAtTime(enabled ? 1 : 0, ctx.currentTime, 0.01);
   }
 
   setPartMuted(part: InstrumentPart, muted: boolean): void {
@@ -212,6 +251,20 @@ export class BandAudioEngine {
       this.backingNode = null;
     }
 
+    if (this.vocalsNode) {
+      try {
+        this.vocalsNode.stop();
+      } catch {
+        // Already ended.
+      }
+      this.vocalsNode.disconnect();
+      this.vocalsNode = null;
+    }
+    if (this.vocalsGain) {
+      this.vocalsGain.disconnect();
+      this.vocalsGain = null;
+    }
+
     this.playing = false;
   }
 
@@ -240,6 +293,7 @@ export class BandAudioEngine {
     }
     this.buffers.clear();
     this.backingBuffer = null;
+    this.vocalsBuffer = null;
     this.loadedSongId = null;
   }
 }

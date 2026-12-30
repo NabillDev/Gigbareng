@@ -1169,6 +1169,25 @@ input:disabled {
   color: var(--text-muted);
 }
 
+.song-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.song-card-actions .btn-compact[aria-pressed="true"] {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+
+.song-card-actions .btn-compact[aria-pressed="true"]:hover:not(:disabled) {
+  background: #e7dfd1;
+  color: var(--bg);
+  border-color: #e7dfd1;
+}
+
 .song-card-play {
   min-width: 96px;
   flex-shrink: 0;
