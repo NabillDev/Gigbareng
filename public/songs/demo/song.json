@@ -1,0 +1,14 @@
+{
+  "id": "demo",
+  "title": "Rehearsal Loop (Demo)",
+  "artist": "Synthesized Test Stems",
+  "durationMs": 48000,
+  "offsetMs": 0,
+  "parts": [
+    "drums",
+    "bass",
+    "rhythm",
+    "keys",
+    "lead"
+  ]
+}

@@ -1,0 +1,210 @@
+import type { InstrumentPart, SongMeta } from "./types.ts";
+
+interface ActiveStemNode {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
+export class BandAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private buffers = new Map<InstrumentPart, AudioBuffer>();
+  private loadedSongId: string | null = null;
+  private activeStems = new Map<InstrumentPart, ActiveStemNode>();
+  private backingNode: AudioBufferSourceNode | null = null;
+  private backingBuffer: AudioBuffer | null = null;
+  private startAudioTimeSec = 0;
+  private maxBufferDurationSec = 0;
+  private playing = false;
+
+  ensureContext(): AudioContext {
+    if (!this.ctx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext })
+          .webkitAudioContext;
+      if (!AudioCtx) {
+        throw new Error("Web Audio API is not supported in this browser.");
+      }
+      this.ctx = new AudioCtx({ latencyHint: "interactive" });
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = 0.85;
+      this.masterGain.connect(this.ctx.destination);
+    }
+    return this.ctx;
+  }
+
+  async resume(): Promise<AudioContext> {
+    const ctx = this.ensureContext();
+    if (ctx.state === "suspended") {
+      await ctx.resume();
+    }
+    return ctx;
+  }
+
+  getCurrentTimeSec(): number {
+    return this.ctx ? this.ctx.currentTime : 0;
+  }
+
+  async preloadSong(
+    meta: SongMeta,
+    basePath = "/songs/demo",
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<void> {
+    if (this.loadedSongId === meta.id && this.buffers.size === meta.parts.length) {
+      onProgress?.(meta.parts.length, meta.parts.length);
+      return;
+    }
+
+    const ctx = this.ensureContext();
+    const total = meta.parts.length;
+    let loaded = 0;
+    const nextBuffers = new Map<InstrumentPart, AudioBuffer>();
+
+    await Promise.all(
+      meta.parts.map(async (part) => {
+        const res = await fetch(`${basePath}/stems/${part}.ogg`);
+        if (!res.ok) {
+          throw new Error(`Could not load ${part} audio stem (${res.status}).`);
+        }
+        const arrayBuf = await res.arrayBuffer();
+        const audioBuf = await ctx.decodeAudioData(arrayBuf);
+        nextBuffers.set(part, audioBuf);
+        loaded += 1;
+        onProgress?.(loaded, total);
+      }),
+    );
+
+    // Optional backing stem per PRD song package schema; only fetched when declared.
+    let nextBacking: AudioBuffer | null = null;
+    if (meta.hasBacking) {
+      const backingRes = await fetch(`${basePath}/stems/backing.ogg`);
+      if (backingRes.ok) {
+        nextBacking = await ctx.decodeAudioData(await backingRes.arrayBuffer());
+      }
+    }
+
+    this.buffers = nextBuffers;
+    this.backingBuffer = nextBacking;
+    this.loadedSongId = meta.id;
+    let maxDur = meta.durationMs / 1000;
+    for (const buf of nextBuffers.values()) {
+      maxDur = Math.max(maxDur, buf.duration);
+    }
+    if (nextBacking) {
+      maxDur = Math.max(maxDur, nextBacking.duration);
+    }
+    this.maxBufferDurationSec = maxDur;
+  }
+
+  async startAll(startLeadSec = 0.35): Promise<number> {
+    const ctx = await this.resume();
+    this.stop();
+
+    if (!this.masterGain || this.buffers.size === 0) {
+      throw new Error("Stems are not loaded yet.");
+    }
+
+    // One shared AudioContext timestamp locks every stem in sample-accurate sync.
+    const sharedStart = ctx.currentTime + Math.max(0.08, startLeadSec);
+    this.startAudioTimeSec = sharedStart;
+    this.playing = true;
+
+    for (const [part, buffer] of this.buffers.entries()) {
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      source.buffer = buffer;
+      gain.gain.setValueAtTime(1, sharedStart);
+      source.connect(gain);
+      gain.connect(this.masterGain);
+      source.start(sharedStart);
+      this.activeStems.set(part, { source, gain });
+    }
+
+    if (this.backingBuffer) {
+      const backingSource = ctx.createBufferSource();
+      backingSource.buffer = this.backingBuffer;
+      backingSource.connect(this.masterGain);
+      backingSource.start(sharedStart);
+      this.backingNode = backingSource;
+    }
+
+    return sharedStart;
+  }
+
+  setPartMuted(part: InstrumentPart, muted: boolean): void {
+    const stem = this.activeStems.get(part);
+    const ctx = this.ctx;
+    if (!stem || !ctx) return;
+    // Short ramp avoids audible clicks when muting/unmuting mid-waveform.
+    stem.gain.gain.cancelScheduledValues(ctx.currentTime);
+    stem.gain.gain.setTargetAtTime(muted ? 0 : 1, ctx.currentTime, 0.008);
+  }
+
+  getSongTimeMs(songOffsetMs: number, deviceOffsetMs: number): number {
+    if (!this.ctx || !this.playing) return 0;
+    return (
+      (this.ctx.currentTime - this.startAudioTimeSec) * 1000 -
+      songOffsetMs -
+      deviceOffsetMs
+    );
+  }
+
+  hasFinished(): boolean {
+    if (!this.ctx || !this.playing) return false;
+    return this.ctx.currentTime >= this.startAudioTimeSec + this.maxBufferDurationSec + 0.15;
+  }
+
+  stop(): void {
+    for (const stem of this.activeStems.values()) {
+      try {
+        stem.source.stop();
+      } catch {
+        // Source may not have started or already ended.
+      }
+      stem.source.disconnect();
+      stem.gain.disconnect();
+    }
+    this.activeStems.clear();
+
+    if (this.backingNode) {
+      try {
+        this.backingNode.stop();
+      } catch {
+        // Already ended.
+      }
+      this.backingNode.disconnect();
+      this.backingNode = null;
+    }
+
+    this.playing = false;
+  }
+
+  playClick(whenSec: number, accent = false): void {
+    const ctx = this.ensureContext();
+    if (!this.masterGain) return;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(accent ? 1174.66 : 783.99, whenSec);
+    env.gain.setValueAtTime(0.0001, whenSec);
+    env.gain.exponentialRampToValueAtTime(accent ? 0.45 : 0.28, whenSec + 0.003);
+    env.gain.exponentialRampToValueAtTime(0.0001, whenSec + 0.06);
+    osc.connect(env);
+    env.connect(this.masterGain);
+    osc.start(whenSec);
+    osc.stop(whenSec + 0.075);
+  }
+
+  dispose(): void {
+    this.stop();
+    if (this.ctx) {
+      void this.ctx.close();
+      this.ctx = null;
+      this.masterGain = null;
+    }
+    this.buffers.clear();
+    this.backingBuffer = null;
+    this.loadedSongId = null;
+  }
+}
