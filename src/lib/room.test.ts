@@ -66,7 +66,7 @@ test("RoomManager gates start on part, assetsLoaded, and ready", () => {
 
   const started = rm.startGame("h1", 5000);
   assert.equal(started.ok, true);
-  assert.equal(started.room!.startAtServerMs, 8500);
+  assert.equal(started.room!.startAtServerMs, 10000);
   assert.equal(started.room!.phase, "playing");
 });
 
@@ -97,7 +97,7 @@ test("RoomManager hands disconnected player to BOT and computes unanimous result
     accuracy: 100,
     isMuted: false,
   });
-  const afterLeave = rm.leaveRoom("g1", 15000);
+  const afterLeave = rm.leaveRoom("g1", 16500);
   assert.ok(afterLeave?.room);
   const g1 = afterLeave.room.players.find((p) => p.id === "g1")!;
   assert.equal(g1.isBot, true);

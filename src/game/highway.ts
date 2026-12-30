@@ -790,16 +790,25 @@ export class NoteHighwayController {
 
     if (this.status === "playing" && songTimeMs < 0) {
       const countdownSec = Math.ceil(-songTimeMs / 1000);
-      ctx.fillStyle = "rgba(18, 16, 14, 0.72)";
-      ctx.fillRect(trackX, hitY - 178, trackW, 74);
-      ctx.fillStyle = "#F4EFE6";
-      ctx.font = '800 34px "Archivo", system-ui, sans-serif';
+      const hintKeys = isDrums
+        ? `Kick: ${formatKeyLabel(this.bindings[0])}  |  ${this.bindings
+            .slice(1)
+            .map(formatKeyLabel)
+            .join("  ")}`
+        : `Keys: ${this.bindings.map(formatKeyLabel).join("  ")}`;
+      ctx.fillStyle = "rgba(18, 16, 14, 0.84)";
+      ctx.fillRect(trackX, hitY - 210, trackW, 114);
+      ctx.fillStyle = "#E85D2A";
+      ctx.font = '800 52px "Archivo", system-ui, sans-serif';
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(`${countdownSec}`, w / 2, hitY - 144);
+      ctx.fillText(`${countdownSec}`, w / 2, hitY - 168);
+      ctx.fillStyle = "#F4EFE6";
+      ctx.font = '600 13px "Archivo", system-ui, sans-serif';
+      ctx.fillText("Get ready", w / 2, hitY - 130);
       ctx.fillStyle = "#C7BEB2";
       ctx.font = '500 12px "Overpass Mono", ui-monospace, monospace';
-      ctx.fillText("Get ready", w / 2, hitY - 115);
+      ctx.fillText(hintKeys, w / 2, hitY - 110);
     }
 
     if (this.status === "ready" || this.status === "idle") {

@@ -275,7 +275,7 @@ export default function PlayPage() {
     syncHighwayChart(song, selectedPart, difficulty, latestOffset, latestBindings, "ready");
 
     try {
-      await audio.startAll(0.35);
+      await audio.startAll(5.0);
       controller.start();
       setStatus("playing");
     } catch (err) {

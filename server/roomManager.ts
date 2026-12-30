@@ -18,7 +18,7 @@ import type { ChartNote, InstrumentPart } from "../src/lib/types.ts";
 
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const MAX_PLAYERS = 5;
-const START_LEAD_MS = 3500;
+const START_LEAD_MS = 5000;
 
 export type ChartLookup = (
   songId: string,
