@@ -79,7 +79,9 @@ export class BandAudioEngine {
     await Promise.all(
       meta.parts.map(async (part) => {
         const stemFile = meta.stemFiles?.[part] ?? `${part}.ogg`;
-        const res = await fetch(`${basePath}/stems/${stemFile}`);
+        const res = await fetch(`${basePath}/stems/${stemFile}`, {
+          cache: "no-store",
+        });
         if (!res.ok) {
           throw new Error(`Could not load ${part} audio stem (${res.status}).`);
         }
@@ -95,7 +97,9 @@ export class BandAudioEngine {
     let nextBacking: AudioBuffer | null = null;
     if (meta.hasBacking) {
       const backingFile = meta.backingFile ?? "backing.ogg";
-      const backingRes = await fetch(`${basePath}/stems/${backingFile}`);
+      const backingRes = await fetch(`${basePath}/stems/${backingFile}`, {
+        cache: "no-store",
+      });
       if (backingRes.ok) {
         nextBacking = await ctx.decodeAudioData(await backingRes.arrayBuffer());
       }
@@ -105,7 +109,9 @@ export class BandAudioEngine {
     let nextVocals: AudioBuffer | null = null;
     if (meta.hasVocals) {
       const vocalsFile = meta.vocalsFile ?? "vocals.ogg";
-      const vocalsRes = await fetch(`${basePath}/stems/${vocalsFile}`);
+      const vocalsRes = await fetch(`${basePath}/stems/${vocalsFile}`, {
+        cache: "no-store",
+      });
       if (vocalsRes.ok) {
         nextVocals = await ctx.decodeAudioData(await vocalsRes.arrayBuffer());
       }
@@ -187,8 +193,11 @@ export class BandAudioEngine {
     if (this.vocalsBuffer && safeOffset < this.vocalsBuffer.duration) {
       const vocalsSource = this.ctx.createBufferSource();
       const vocalsGain = this.ctx.createGain();
+      const targetGain = includeVocals ? 1 : 0;
       vocalsSource.buffer = this.vocalsBuffer;
-      vocalsGain.gain.setValueAtTime(includeVocals ? 1 : 0, safeStart);
+      vocalsGain.gain.value = targetGain;
+      vocalsGain.gain.setValueAtTime(targetGain, this.ctx.currentTime);
+      vocalsGain.gain.setValueAtTime(targetGain, safeStart);
       vocalsSource.connect(vocalsGain);
       vocalsGain.connect(this.masterGain);
       vocalsSource.start(safeStart, safeOffset);
