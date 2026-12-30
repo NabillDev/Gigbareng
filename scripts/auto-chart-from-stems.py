@@ -365,6 +365,13 @@ def main() -> int:
             grid_div=2, threshold=0.22, min_gap_beats=0.5, sustain_ratio=0.42,
         )
 
+    if "rhythm" in meta["stemFiles"]:
+        rhythm_pcm = decode_mono_pcm(stems_dir / meta["stemFiles"]["rhythm"])
+        charts["rhythm"] = build_melodic_chart(
+            rhythm_pcm, bpm, phase_ms, duration_ms,
+            grid_div=2, threshold=0.20, min_gap_beats=0.5, sustain_ratio=0.45,
+        )
+
     for part, notes in charts.items():
         chart_path = charts_dir / f"{part}.json"
         # Save as Hard baseline so Stage 5's Easy/Normal/Hard selector thins cleanly
