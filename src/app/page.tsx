@@ -12,7 +12,7 @@ import {
   loadKeyBindings,
 } from "@/lib/keybindings";
 import { simulateBotResult } from "@/lib/scoring";
-import { loadSongPackage } from "@/lib/songLoader";
+import { loadSongPackage, getSongAssetBasePath } from "@/lib/songLoader";
 import {
   ALL_PARTS,
   type GameStatus,
@@ -23,6 +23,7 @@ import {
   type LoadedSong,
   PART_LABELS,
   type PartResult,
+  type SongMeta,
 } from "@/lib/types";
 
 const INITIAL_HUD: HudSnapshot = {
@@ -59,6 +60,8 @@ export default function PlayPage() {
   const selectedPartRef = useRef<InstrumentPart>("lead");
 
   const [song, setSong] = useState<LoadedSong | null>(null);
+  const [songList, setSongList] = useState<SongMeta[]>([]);
+  const [selectedSongId, setSelectedSongId] = useState<string>("demo");
   const [selectedPart, setSelectedPart] = useState<InstrumentPart>("lead");
   const [status, setStatus] = useState<GameStatus>("loading");
   const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
@@ -160,7 +163,28 @@ export default function PlayPage() {
     };
   }, []);
 
-  // Load demo song metadata, charts, and audio stems.
+  // Fetch available songs (demo + uploaded) and read optional ?song= param.
+  useEffect(() => {
+    let cancelled = false;
+    const params = new URLSearchParams(window.location.search);
+    const initialId = params.get("song");
+    if (initialId) {
+      setSelectedSongId(initialId);
+    }
+    fetch("/api/songs")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { songs?: SongMeta[] } | null) => {
+        if (!cancelled && data?.songs) {
+          setSongList(data.songs);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Load selected song metadata, charts, and audio stems.
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -168,11 +192,12 @@ export default function PlayPage() {
       if (!audio) return;
       setStatus("loading");
       setErrorMsg(null);
+      const basePath = getSongAssetBasePath(selectedSongId);
       try {
-        const loadedSong = await loadSongPackage("/songs/demo");
+        const loadedSong = await loadSongPackage(basePath);
         if (cancelled) return;
         setLoadProgress({ loaded: 0, total: loadedSong.meta.parts.length });
-        await audio.preloadSong(loadedSong.meta, "/songs/demo", (loaded, total) => {
+        await audio.preloadSong(loadedSong.meta, basePath, (loaded, total) => {
           if (!cancelled) {
             setLoadProgress({ loaded, total });
           }
@@ -180,16 +205,20 @@ export default function PlayPage() {
         if (cancelled) return;
         const offset = loadAudioOffsetMs();
         const savedBindings = loadKeyBindings();
+        const nextPart = loadedSong.meta.parts.includes(selectedPartRef.current)
+          ? selectedPartRef.current
+          : loadedSong.meta.parts[0];
+        setSelectedPart(nextPart);
         setDeviceOffsetMs(offset);
         setKeyBindings(savedBindings);
         setSong(loadedSong);
         setResults(null);
         setStatus("ready");
-        syncHighwayChart(loadedSong, selectedPartRef.current, offset, savedBindings, "ready");
+        syncHighwayChart(loadedSong, nextPart, offset, savedBindings, "ready");
       } catch (err) {
         if (cancelled) return;
         const message =
-          err instanceof Error ? err.message : "Failed to load the demo song.";
+          err instanceof Error ? err.message : "Failed to load the song.";
         setErrorMsg(message);
         setStatus("error");
       }
@@ -198,7 +227,7 @@ export default function PlayPage() {
     return () => {
       cancelled = true;
     };
-  }, [reloadNonce, syncHighwayChart]);
+  }, [selectedSongId, reloadNonce, syncHighwayChart]);
 
   const handleSelectPart = (part: InstrumentPart) => {
     if (status === "playing" || !song) return;
@@ -271,6 +300,9 @@ export default function PlayPage() {
             <Link href="/multiplayer" className="nav-link">
               Multiplayer
             </Link>
+            <Link href="/upload" className="nav-link">
+              Upload
+            </Link>
             <Link href="/controls" className="nav-link">
               Controls
             </Link>
@@ -284,10 +316,33 @@ export default function PlayPage() {
       <main className="stage-main">
         <aside className="console-col" aria-label="Song controls and score">
           <div className="song-head">
-            <h1>{song ? song.meta.title : "Demo Song"}</h1>
+            <h1>{song ? song.meta.title : "Loading song"}</h1>
             <p className="song-meta">
-              {song ? song.meta.artist : "Loading package from /songs/demo"}
+              {song ? song.meta.artist : "Loading package..."}
             </p>
+            {songList.length > 1 && (
+              <div className="song-picker-wrap">
+                <label htmlFor="solo-song-select" className="sr-only">
+                  Choose song
+                </label>
+                <select
+                  id="solo-song-select"
+                  className="text-input song-select-compact"
+                  value={selectedSongId}
+                  disabled={isPlaying}
+                  onChange={(e) => {
+                    audioRef.current?.stop();
+                    setSelectedSongId(e.target.value);
+                  }}
+                >
+                  {songList.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {status === "loading" && (

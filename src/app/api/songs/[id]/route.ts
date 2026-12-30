@@ -1,0 +1,62 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { getSongMetaById } from "@/lib/songRepo";
+import { songStorage } from "@/lib/storage";
+
+export async function GET(
+  _req: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await context.params;
+  const song = await getSongMetaById(id);
+  if (!song) {
+    return NextResponse.json({ error: "Song not found." }, { status: 404 });
+  }
+  return NextResponse.json(song);
+}
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> },
+) {
+  const { id } = await context.params;
+  if (id === "demo") {
+    return NextResponse.json(
+      { error: "Demo song metadata cannot be edited." },
+      { status: 400 },
+    );
+  }
+
+  const existing = await prisma.song.findUnique({ where: { id } });
+  if (!existing) {
+    return NextResponse.json({ error: "Song not found." }, { status: 404 });
+  }
+
+  const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!body) {
+    return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
+  }
+
+  const data: { offsetMs?: number; durationMs?: number } = {};
+  if (typeof body.offsetMs === "number" && Number.isFinite(body.offsetMs)) {
+    data.offsetMs = Math.max(-5000, Math.min(5000, Math.round(body.offsetMs)));
+  }
+  if (
+    typeof body.durationMs === "number" &&
+    Number.isFinite(body.durationMs) &&
+    body.durationMs > 0
+  ) {
+    data.durationMs = Math.min(1800000, Math.round(body.durationMs));
+  }
+
+  const updated = await prisma.song.update({ where: { id }, data });
+  const meta = await getSongMetaById(updated.id);
+  if (meta) {
+    await songStorage.saveSongFile(
+      id,
+      "song.json",
+      Buffer.from(JSON.stringify(meta, null, 2)),
+    );
+  }
+  return NextResponse.json({ ok: true, song: meta });
+}

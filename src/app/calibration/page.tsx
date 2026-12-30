@@ -176,6 +176,9 @@ export default function CalibrationPage() {
             <Link href="/multiplayer" className="nav-link">
               Multiplayer
             </Link>
+            <Link href="/upload" className="nav-link">
+              Upload
+            </Link>
             <Link href="/controls" className="nav-link">
               Controls
             </Link>

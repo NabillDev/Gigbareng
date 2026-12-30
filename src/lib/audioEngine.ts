@@ -63,7 +63,8 @@ export class BandAudioEngine {
 
     await Promise.all(
       meta.parts.map(async (part) => {
-        const res = await fetch(`${basePath}/stems/${part}.ogg`);
+        const stemFile = meta.stemFiles?.[part] ?? `${part}.ogg`;
+        const res = await fetch(`${basePath}/stems/${stemFile}`);
         if (!res.ok) {
           throw new Error(`Could not load ${part} audio stem (${res.status}).`);
         }
@@ -78,7 +79,8 @@ export class BandAudioEngine {
     // Optional backing stem per PRD song package schema; only fetched when declared.
     let nextBacking: AudioBuffer | null = null;
     if (meta.hasBacking) {
-      const backingRes = await fetch(`${basePath}/stems/backing.ogg`);
+      const backingFile = meta.backingFile ?? "backing.ogg";
+      const backingRes = await fetch(`${basePath}/stems/${backingFile}`);
       if (backingRes.ok) {
         nextBacking = await ctx.decodeAudioData(await backingRes.arrayBuffer());
       }

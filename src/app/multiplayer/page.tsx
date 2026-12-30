@@ -457,6 +457,9 @@ export default function MultiplayerPage() {
             <Link href="/multiplayer" className="nav-link" aria-current="page">
               Multiplayer
             </Link>
+            <Link href="/upload" className="nav-link">
+              Upload
+            </Link>
             <Link href="/controls" className="nav-link">
               Controls
             </Link>

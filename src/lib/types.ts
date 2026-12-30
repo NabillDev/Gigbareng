@@ -26,6 +26,9 @@ export interface SongMeta {
   offsetMs: number;
   parts: InstrumentPart[];
   hasBacking?: boolean;
+  stemFiles?: Partial<Record<InstrumentPart, string>>;
+  backingFile?: string;
+  source?: "demo" | "upload" | "zip";
 }
 
 export interface LoadedSong {

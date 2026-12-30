@@ -39,8 +39,14 @@ function isChartData(value: unknown): value is ChartData {
   });
 }
 
+export function getSongAssetBasePath(songId: string): string {
+  return songId === "demo" ? "/songs/demo" : `/api/songs/${encodeURIComponent(songId)}`;
+}
+
 export async function loadSongPackage(basePath = "/songs/demo"): Promise<LoadedSong> {
-  const metaRes = await fetch(`${basePath}/song.json`);
+  const isApi = basePath.startsWith("/api/songs/");
+  const metaUrl = isApi ? basePath : `${basePath}/song.json`;
+  const metaRes = await fetch(metaUrl);
   if (!metaRes.ok) {
     throw new Error(`Could not load song metadata (${metaRes.status}).`);
   }
@@ -52,7 +58,10 @@ export async function loadSongPackage(basePath = "/songs/demo"): Promise<LoadedS
   const charts: Partial<Record<InstrumentPart, ChartData>> = {};
   await Promise.all(
     metaJson.parts.map(async (part) => {
-      const res = await fetch(`${basePath}/charts/${part}.json`);
+      const chartUrl = isApi
+        ? `${basePath}/charts/${part}`
+        : `${basePath}/charts/${part}.json`;
+      const res = await fetch(chartUrl);
       if (!res.ok) {
         throw new Error(`Could not load ${part} chart (${res.status}).`);
       }

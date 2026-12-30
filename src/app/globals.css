@@ -244,7 +244,7 @@ input:disabled {
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.part-btn:hover:not(:disabled):not([aria-pressed="true"]) {
+.part-btn:hover:not(:disabled):not([aria-pressed="true"]):not([aria-selected="true"]) {
   background: var(--surface-raised);
   border-color: var(--text-muted);
 }
@@ -956,6 +956,79 @@ input:disabled {
   gap: 12px;
   font-size: 0.76rem;
   color: var(--text-muted);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.song-picker-wrap {
+  margin-top: 8px;
+}
+
+.song-select-compact {
+  min-height: 38px;
+  height: auto;
+  font-size: 0.86rem;
+  padding: 6px 10px;
+}
+
+/* Upload and tap recorder */
+.mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tab-active {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+
+.tab-active:hover:not(:disabled) {
+  background: #e7dfd1;
+  color: var(--bg);
+  border-color: #e7dfd1;
+}
+
+.upload-file-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.upload-file-row input[type="file"] {
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  max-width: 100%;
+}
+
+.guitar-fieldset {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  margin: 0;
+}
+
+.recorder-keys {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
 }
 
 @media (max-width: 900px) {
