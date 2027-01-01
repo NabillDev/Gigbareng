@@ -2,14 +2,13 @@ FROM node:24-slim
 WORKDIR /app
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+RUN npm ci --omit=dev --ignore-scripts
 
 COPY server ./server
 COPY src/lib ./src/lib
 COPY public ./public
 
 ENV NODE_ENV=production
-ENV REALTIME_PORT=4001
 EXPOSE 4001
 
 CMD ["node", "server/index.ts"]
