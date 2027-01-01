@@ -39,14 +39,74 @@ function isChartData(value: unknown): value is ChartData {
   });
 }
 
+export function getRemoteSongOrigin(): string | null {
+  const configured = process.env.NEXT_PUBLIC_REALTIME_URL?.trim();
+  return configured ? configured.replace(/\/+$/, "") : null;
+}
+
 export function getSongAssetBasePath(songId: string): string {
-  return songId === "demo" ? "/songs/demo" : `/api/songs/${encodeURIComponent(songId)}`;
+  if (songId === "demo") return "/songs/demo";
+  const remoteOrigin = getRemoteSongOrigin();
+  if (remoteOrigin) {
+    return `${remoteOrigin}/songs/${encodeURIComponent(songId)}`;
+  }
+  return `/api/songs/${encodeURIComponent(songId)}`;
+}
+
+export async function fetchSongCatalog(): Promise<{
+  songs: SongMeta[];
+  privateListingLocked: boolean;
+  loadedRemoteSongs: boolean;
+}> {
+  const res = await fetch("/api/songs", { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error(`Could not load songs (${res.status}).`);
+  }
+  const data = (await res.json()) as {
+    songs?: SongMeta[];
+    privateListingLocked?: boolean;
+  };
+  const merged: SongMeta[] = [];
+  const seen = new Set<string>();
+  for (const song of data.songs ?? []) {
+    if (!seen.has(song.id)) {
+      seen.add(song.id);
+      merged.push(song);
+    }
+  }
+
+  let loadedRemoteSongs = false;
+  const remoteOrigin = getRemoteSongOrigin();
+  if (remoteOrigin) {
+    try {
+      const remoteRes = await fetch(`${remoteOrigin}/songs`, { cache: "no-store" });
+      if (remoteRes.ok) {
+        const remoteData = (await remoteRes.json()) as { songs?: SongMeta[] };
+        for (const song of remoteData.songs ?? []) {
+          if (isSongMeta(song) && !seen.has(song.id)) {
+            seen.add(song.id);
+            merged.push(song);
+            loadedRemoteSongs = true;
+          }
+        }
+      }
+    } catch {
+      // Keep local/demo songs usable even when the remote tunnel is offline.
+    }
+  }
+
+  return {
+    songs: merged,
+    privateListingLocked: Boolean(data.privateListingLocked) && !loadedRemoteSongs,
+    loadedRemoteSongs,
+  };
 }
 
 export async function loadSongPackage(basePath = "/songs/demo"): Promise<LoadedSong> {
-  const isApi = basePath.startsWith("/api/songs/");
+  const isApi =
+    basePath.startsWith("/api/songs/") || /^https?:\/\//.test(basePath);
   const metaUrl = isApi ? basePath : `${basePath}/song.json`;
-  const metaRes = await fetch(metaUrl);
+  const metaRes = await fetch(metaUrl, { cache: "no-store" });
   if (!metaRes.ok) {
     throw new Error(`Could not load song metadata (${metaRes.status}).`);
   }

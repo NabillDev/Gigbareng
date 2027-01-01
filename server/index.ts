@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { Server } from "socket.io";
@@ -59,13 +59,50 @@ function loadChartNotes(songId: string, part: InstrumentPart): ChartNote[] {
 
 const roomManager = new RoomManager(loadChartNotes, Math.random, getSongParts);
 
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,80}$/;
+const SAFE_PART_RE = /^(drums|bass|rhythm|keys|lead)$/;
+const SAFE_STEM_FILE_RE = /^(drums|bass|rhythm|keys|lead|backing|vocals)\.(ogg|mp3)$/;
+
+const ALLOWED_ORIGINS = process.env.CLIENT_ORIGIN
+  ? process.env.CLIENT_ORIGIN.split(",").map((s) => s.trim()).filter(Boolean)
+  : null;
+
+function applyCors(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse): void {
+  const origin = req.headers.origin;
+  if (!ALLOWED_ORIGINS || ALLOWED_ORIGINS.length === 0) {
+    res.setHeader("Access-Control-Allow-Origin", origin ?? "*");
+    res.setHeader("Vary", "Origin");
+  } else if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+}
+
+function resolveSafeSongPath(songId: string, ...segments: string[]): string | null {
+  if (!SAFE_ID_RE.test(songId)) return null;
+  const target = path.resolve(STORAGE_DIR, songId, ...segments);
+  const rootPrefix = `${path.resolve(STORAGE_DIR)}${path.sep}`;
+  return target.startsWith(rootPrefix) ? target : null;
+}
+
 const httpServer = createServer((req, res) => {
-  if (req.url === "/health") {
+  applyCors(req, res);
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const pathname = new URL(req.url ?? "/", "http://localhost").pathname;
+
+  if (pathname === "/health") {
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({ ok: true, serverNowMs: Date.now() }));
     return;
   }
-  if (req.url === "/songs") {
+  if (pathname === "/songs") {
     const storedSongs: SongMeta[] = [];
     if (existsSync(STORAGE_DIR)) {
       for (const dir of readdirSync(STORAGE_DIR)) {
@@ -73,10 +110,80 @@ const httpServer = createServer((req, res) => {
         if (meta) storedSongs.push(meta);
       }
     }
-    res.writeHead(200, { "Content-Type": "application/json" });
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
     res.end(JSON.stringify({ songs: storedSongs }));
     return;
   }
+
+  // Serve stored song metadata, charts, and stems over the tunnel for hosted frontends (e.g. Vercel).
+  const metaMatch = pathname.match(/^\/songs\/([^/]+)$/);
+  if (metaMatch) {
+    const songId = decodeURIComponent(metaMatch[1]);
+    const meta = loadStoredSongMeta(songId);
+    if (!meta) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Song not found." }));
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(meta));
+    return;
+  }
+
+  const chartMatch = pathname.match(/^\/songs\/([^/]+)\/charts\/([^/]+)$/);
+  if (chartMatch) {
+    const songId = decodeURIComponent(chartMatch[1]);
+    const part = decodeURIComponent(chartMatch[2]).replace(/\.json$/, "");
+    if (!SAFE_PART_RE.test(part)) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Invalid instrument part." }));
+      return;
+    }
+    const chartPath = resolveSafeSongPath(songId, "charts", `${part}.json`);
+    if (!chartPath || !existsSync(chartPath)) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Chart not found." }));
+      return;
+    }
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    createReadStream(chartPath).pipe(res);
+    return;
+  }
+
+  const stemMatch = pathname.match(/^\/songs\/([^/]+)\/stems\/([^/]+)$/);
+  if (stemMatch) {
+    const songId = decodeURIComponent(stemMatch[1]);
+    const file = decodeURIComponent(stemMatch[2]);
+    if (!SAFE_STEM_FILE_RE.test(file)) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Invalid stem filename." }));
+      return;
+    }
+    const stemPath = resolveSafeSongPath(songId, "stems", file);
+    if (!stemPath || !existsSync(stemPath)) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Stem not found." }));
+      return;
+    }
+    const size = statSync(stemPath).size;
+    res.writeHead(200, {
+      "Content-Type": file.endsWith(".mp3") ? "audio/mpeg" : "audio/ogg",
+      "Content-Length": String(size),
+      "Cache-Control": "no-store",
+    });
+    createReadStream(stemPath).pipe(res);
+    return;
+  }
+
   res.writeHead(404);
   res.end("Not found");
 });

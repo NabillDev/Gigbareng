@@ -27,7 +27,7 @@ import type {
   RoomState,
 } from "@/lib/roomTypes";
 import { createRealtimeSocket, runClockSync } from "@/lib/socketClient";
-import { getSongAssetBasePath, loadSongPackage } from "@/lib/songLoader";
+import { fetchSongCatalog, getSongAssetBasePath, loadSongPackage } from "@/lib/songLoader";
 import {
   getControlLayoutForPart,
   type HudSnapshot,
@@ -107,10 +107,9 @@ export default function MultiplayerPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/songs")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { songs?: SongMeta[] } | null) => {
-        if (!cancelled && data?.songs) {
+    fetchSongCatalog()
+      .then((data) => {
+        if (!cancelled) {
           setSongCatalog(data.songs);
         }
       })

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fetchSongCatalog } from "@/lib/songLoader";
 import { PART_LABELS, type SongMeta } from "@/lib/types";
 
 function formatDuration(ms: number): string {
@@ -27,16 +28,9 @@ export default function HomePage() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/songs");
-      if (!res.ok) {
-        throw new Error(`Could not load songs (${res.status}).`);
-      }
-      const data = (await res.json()) as {
-        songs?: SongMeta[];
-        privateListingLocked?: boolean;
-      };
-      setSongs(data.songs ?? []);
-      setPrivateLocked(Boolean(data.privateListingLocked));
+      const data = await fetchSongCatalog();
+      setSongs(data.songs);
+      setPrivateLocked(data.privateListingLocked);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to load song library.");
     } finally {
