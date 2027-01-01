@@ -344,6 +344,7 @@ def is_stem_audible(samples: np.ndarray) -> bool:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate tempo-quantized charts from stems.")
     parser.add_argument("song_dir", type=Path, help="Path to storage/songs/<song_id>")
+    parser.add_argument("--bpm", type=float, default=None, help="Optional BPM override when autocorrelation locks onto a harmonic")
     args = parser.parse_args()
 
     song_dir = args.song_dir.resolve()
@@ -363,7 +364,22 @@ def main() -> int:
     drums_pcm = decode_mono_pcm(stems_dir / stem_files["drums"])
     _, d_low, d_mid, d_high, _ = compute_band_energies(drums_pcm)
     drum_onset = onset_curve(0.5 * d_low + 0.35 * d_mid + 0.15 * d_high)
-    bpm, phase_ms = detect_bpm_and_phase(drum_onset)
+    if args.bpm is not None and args.bpm > 0:
+        bpm = float(args.bpm)
+        beat_frames = (60000.0 / bpm) / HOP_MS
+        best_phase = 0.0
+        best_score = -1.0
+        for step in range(int(round(beat_frames * 2))):
+            phase = step / 2.0
+            idxs = np.round(np.arange(phase, len(drum_onset), beat_frames)).astype(int)
+            idxs = idxs[idxs < len(drum_onset)]
+            score = float(np.mean(drum_onset[idxs]))
+            if score > best_score:
+                best_score = score
+                best_phase = phase
+        phase_ms = best_phase * HOP_MS
+    else:
+        bpm, phase_ms = detect_bpm_and_phase(drum_onset)
     print(f"Detected tempo: {bpm:.2f} BPM | beat phase: {phase_ms:.1f} ms | duration: {duration_ms} ms")
 
     charts: dict[str, list[dict[str, int]]] = {}
