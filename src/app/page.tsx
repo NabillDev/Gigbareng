@@ -29,7 +29,7 @@ export default function HomePage() {
     setErrorMsg(null);
     try {
       const data = await fetchSongCatalog();
-      setSongs(data.songs);
+      setSongs(data.songs.filter((s) => s.id !== "demo"));
       setPrivateLocked(data.privateListingLocked);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to load song library.");

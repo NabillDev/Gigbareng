@@ -110,7 +110,7 @@ export default function MultiplayerPage() {
     fetchSongCatalog()
       .then((data) => {
         if (!cancelled) {
-          setSongCatalog(data.songs);
+          setSongCatalog(data.songs.filter((s) => s.id !== "demo"));
         }
       })
       .catch(() => {});
@@ -385,6 +385,20 @@ export default function MultiplayerPage() {
       }
     };
   }, [room?.phase, ensureAudio, startSynchronizedSong]);
+
+  // Default newly created rooms off the hidden demo loop onto the first real song.
+  useEffect(() => {
+    if (
+      room &&
+      room.phase === "lobby" &&
+      room.hostId === myId &&
+      room.songId === "demo" &&
+      songCatalog.length > 0 &&
+      socketRef.current?.connected
+    ) {
+      socketRef.current.emit("room:set-song", { songId: songCatalog[0].id });
+    }
+  }, [room, myId, songCatalog]);
 
   // Preload and decode stems whenever the room song changes.
   useEffect(() => {
