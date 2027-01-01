@@ -251,7 +251,7 @@ export default function MultiplayerPage() {
       setErrorMsg(
         missingExternalUrl
           ? "Cannot reach the realtime server. On Vercel, deploy server/index.ts separately and set NEXT_PUBLIC_REALTIME_URL (see VERCEL_DEPLOY.md)."
-          : "Cannot reach the Gigbareng realtime server on port 4001.",
+          : "Cannot reach the Gigbareng realtime server on port 4001. Run npm run dev:server (or npm run dev:all) locally.",
       );
     });
 
