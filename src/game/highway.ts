@@ -1,4 +1,5 @@
 import type { BandAudioEngine } from "../lib/audioEngine.ts";
+import { clampOverlappingHolds } from "../lib/difficulty.ts";
 import {
   DEFAULT_KEY_BINDINGS,
   formatKeyLabel,
@@ -7,11 +8,14 @@ import {
 import {
   applyHoldTicks,
   applyJudgment,
+  buildInstrumentBreaks,
   calculateAccuracy,
   computeHoldTicksElapsed,
   createInitialScoreState,
   EARLY_MISS_WINDOW_MS,
+  getActiveBreak,
   GOOD_WINDOW_MS,
+  type InstrumentBreak,
   judgeTimingDelta,
   LANE_COUNT,
 } from "../lib/scoring.ts";
@@ -67,7 +71,7 @@ const DRUM_TINTS = [
 ];
 const DRUM_PAD_NAMES = ["Snare", "Hi-hat", "Tom", "Cymbal"];
 
-const LOOKAHEAD_MS = 1850;
+const LOOKAHEAD_MS = 1300;
 const PAST_VISIBLE_MS = 220;
 const HUD_PUSH_INTERVAL_MS = 50;
 
@@ -80,6 +84,7 @@ export class NoteHighwayController {
   private onLiveUpdate?: (snapshot: HudSnapshot) => void;
 
   private notes: RuntimeNote[] = [];
+  private breaks: InstrumentBreak[] = [];
   private activePart: InstrumentPart = "lead";
   private layout: ControlLayout = "melodic";
   private bindings: string[] = [...DEFAULT_KEY_BINDINGS.melodic];
@@ -149,15 +154,19 @@ export class NoteHighwayController {
     this.songOffsetMs = params.songOffsetMs;
     this.deviceOffsetMs = params.deviceOffsetMs;
     this.beatMs = params.bpm && params.bpm > 0 ? 60000 / params.bpm : 500;
-    this.notes = params.notes.map((n) => ({
+    const sanitized =
+      params.layout === "drums"
+        ? params.notes.map((n) => ({ ...n, durationMs: 0 }))
+        : clampOverlappingHolds(params.notes);
+    this.notes = sanitized.map((n) => ({
       ...n,
-      durationMs: params.layout === "drums" ? 0 : n.durationMs,
       judged: false,
       judgment: null,
       holdTicksAwarded: 0,
       holding: false,
       holdFinished: false,
     }));
+    this.breaks = buildInstrumentBreaks(sanitized);
     this.scoreState = createInitialScoreState();
     this.isPartMuted = false;
     this.lastJudgment = null;
@@ -575,9 +584,55 @@ export class NoteHighwayController {
     ctx.fillStyle = "#F4EFE6";
     ctx.fillRect(trackX, hitY - 2, trackW, 4);
 
+    // Instrument rest countdown drawn behind incoming notes so entries stay unobstructed.
+    if (this.status === "playing" && songTimeMs >= 0) {
+      const activeBreak = getActiveBreak(this.breaks, songTimeMs);
+      if (activeBreak) {
+        const remainingMs = Math.max(0, activeBreak.endMs - songTimeMs);
+        const totalMs = Math.max(1, activeBreak.endMs - activeBreak.startMs);
+        const ratio = Math.min(1, remainingMs / totalMs);
+        const countdownSec = Math.ceil(remainingMs / 1000);
+        const isFinalLeadIn = remainingMs <= 3000;
+        const boxW = Math.min(trackW - 48, 240);
+        const boxH = 82;
+        const boxX = Math.round((w - boxW) / 2);
+        const boxY = this.isPartMuted ? 58 : 20;
+
+        ctx.fillStyle = "rgba(18, 16, 14, 0.90)";
+        roundRect(ctx, boxX, boxY, boxW, boxH, 8);
+        ctx.fill();
+        ctx.strokeStyle = isFinalLeadIn ? "#E85D2A" : "#7B7065";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillStyle = "#C7BEB2";
+        ctx.font = '600 11px "Overpass Mono", ui-monospace, monospace';
+        const label = activeBreak.isIntro
+          ? `${this.activePart.toUpperCase()} STARTS IN`
+          : `${this.activePart.toUpperCase()} BACK IN`;
+        ctx.fillText(label, w / 2, boxY + 20);
+
+        ctx.fillStyle = isFinalLeadIn ? "#E85D2A" : "#F4EFE6";
+        ctx.font = '800 32px "Archivo", system-ui, sans-serif';
+        ctx.fillText(`${countdownSec}`, w / 2, boxY + 48);
+
+        const barPad = 18;
+        const barW = boxW - barPad * 2;
+        const barY = boxY + boxH - 12;
+        ctx.fillStyle = "rgba(244, 239, 230, 0.16)";
+        roundRect(ctx, boxX + barPad, barY, barW, 4, 2);
+        ctx.fill();
+        ctx.fillStyle = isFinalLeadIn ? "#E85D2A" : "#C7BEB2";
+        roundRect(ctx, boxX + barPad, barY, Math.max(4, barW * ratio), 4, 2);
+        ctx.fill();
+      }
+    }
+
     // Draw drum kick bars behind pad notes so simultaneous kick+snare hits stay clear.
     const padInset = Math.max(8, colW * 0.11);
-    const noteH = 20;
+    const noteH = 16;
     if (isDrums) {
       for (const note of this.notes) {
         if (note.lane !== 0) continue;
@@ -588,9 +643,9 @@ export class NoteHighwayController {
         const y = this.timeToY(note.timeMs, songTimeMs, hitY);
         const missed = note.judgment === "miss";
         ctx.fillStyle = missed ? "#6E302B" : DRUM_COLORS[0];
-        ctx.fillRect(trackX + 6, y - 6, trackW - 12, 12);
+        ctx.fillRect(trackX + 6, y - 5, trackW - 12, 10);
         ctx.fillStyle = missed ? "rgba(244,239,230,0.22)" : "rgba(255,250,242,0.72)";
-        ctx.fillRect(trackX + 18, y - 3, trackW - 36, 3);
+        ctx.fillRect(trackX + 18, y - 2, trackW - 36, 2);
       }
     }
 

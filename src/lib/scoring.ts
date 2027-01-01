@@ -122,3 +122,52 @@ export function computeCalibrationOffsetMs(samplesMs: number[]): number | null {
   const sum = valid.reduce((acc, v) => acc + v, 0);
   return Math.round(sum / valid.length);
 }
+
+export const BREAK_MIN_GAP_MS = 3000;
+
+export interface InstrumentBreak {
+  startMs: number;
+  endMs: number;
+  isIntro: boolean;
+}
+
+/** Find silent rests of at least minGapMs before the first note or between notes. */
+export function buildInstrumentBreaks(
+  notes: ChartNote[],
+  minGapMs: number = BREAK_MIN_GAP_MS,
+): InstrumentBreak[] {
+  if (notes.length === 0) return [];
+  const sorted = [...notes].sort((a, b) => a.timeMs - b.timeMs || a.lane - b.lane);
+  const breaks: InstrumentBreak[] = [];
+
+  if (sorted[0].timeMs >= minGapMs) {
+    breaks.push({ startMs: 0, endMs: sorted[0].timeMs, isIntro: true });
+  }
+
+  let latestEndMs = sorted[0].timeMs + Math.max(0, sorted[0].durationMs);
+  for (let i = 1; i < sorted.length; i += 1) {
+    const note = sorted[i];
+    if (note.timeMs - latestEndMs >= minGapMs) {
+      breaks.push({ startMs: latestEndMs, endMs: note.timeMs, isIntro: false });
+    }
+    const endMs = note.timeMs + Math.max(0, note.durationMs);
+    if (endMs > latestEndMs) {
+      latestEndMs = endMs;
+    }
+  }
+  return breaks;
+}
+
+export function getActiveBreak(
+  breaks: InstrumentBreak[],
+  songTimeMs: number,
+): InstrumentBreak | null {
+  if (songTimeMs < 0) return null;
+  for (const brk of breaks) {
+    if (songTimeMs >= brk.startMs && songTimeMs < brk.endMs) {
+      return brk;
+    }
+    if (brk.startMs > songTimeMs) break;
+  }
+  return null;
+}

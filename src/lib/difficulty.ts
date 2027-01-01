@@ -14,8 +14,38 @@ const MIN_GAP_MS_BY_DIFFICULTY: Record<ChartDifficulty, number> = {
   Hard: 80,
 };
 
+export const HOLD_TAIL_GAP_MS = 140;
+export const MIN_HOLD_DURATION_MS = 220;
+
 export function isChartDifficulty(value: unknown): value is ChartDifficulty {
   return value === "Easy" || value === "Normal" || value === "Hard";
+}
+
+/** Trim hold tails so no sustain bar overlaps or touches the next note head. */
+export function clampOverlappingHolds(
+  notes: ChartNote[],
+  minGapMs: number = HOLD_TAIL_GAP_MS,
+  minHoldMs: number = MIN_HOLD_DURATION_MS,
+): ChartNote[] {
+  const sorted = [...notes].sort((a, b) => a.timeMs - b.timeMs || a.lane - b.lane);
+  return sorted.map((note, idx) => {
+    if (note.durationMs <= 0) return note;
+    let nextTimeMs = Number.POSITIVE_INFINITY;
+    for (let j = idx + 1; j < sorted.length; j += 1) {
+      if (sorted[j].timeMs > note.timeMs) {
+        nextTimeMs = sorted[j].timeMs;
+        break;
+      }
+    }
+    const maxDur = Number.isFinite(nextTimeMs)
+      ? nextTimeMs - note.timeMs - minGapMs
+      : note.durationMs;
+    const clamped = Math.min(note.durationMs, maxDur);
+    return {
+      ...note,
+      durationMs: clamped >= minHoldMs ? clamped : 0,
+    };
+  });
 }
 
 export function thinChartNotes(
@@ -34,5 +64,5 @@ export function thinChartNotes(
     out.push(note);
     lastTimeMs = note.timeMs;
   }
-  return out;
+  return clampOverlappingHolds(out);
 }

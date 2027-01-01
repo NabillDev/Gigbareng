@@ -3,10 +3,12 @@ import { test } from "node:test";
 import {
   applyHoldTicks,
   applyJudgment,
+  buildInstrumentBreaks,
   calculateAccuracy,
   computeCalibrationOffsetMs,
   computeHoldTicksElapsed,
   createInitialScoreState,
+  getActiveBreak,
   getMultiplier,
   GOOD_POINTS,
   GOOD_WINDOW_MS,
@@ -17,6 +19,7 @@ import {
   PERFECT_WINDOW_MS,
   simulateBotResult,
 } from "./scoring.ts";
+import { clampOverlappingHolds } from "./difficulty.ts";
 import { assignLaneKey, formatKeyLabel } from "./keybindings.ts";
 
 test("judgeTimingDelta respects +-45ms Perfect and +-100ms Good boundaries", () => {
@@ -123,4 +126,34 @@ test("assignLaneKey swaps conflicting keys and formats Space cleanly", () => {
 
   const updated = assignLaneKey(initial, 4, "L");
   assert.deepEqual(updated, ["space", "d", "f", "j", "l"]);
+});
+
+test("clampOverlappingHolds prevents hold tails from overlapping the next note", () => {
+  const raw = [
+    { timeMs: 1000, lane: 1, durationMs: 900 }, // would end at 1900 past 1500
+    { timeMs: 1500, lane: 1, durationMs: 300 }, // leaves only 160ms before 1800 -> drops to tap
+    { timeMs: 1800, lane: 2, durationMs: 800 }, // last note stays untouched
+  ];
+  const fixed = clampOverlappingHolds(raw);
+  assert.equal(fixed[0].durationMs, 360);
+  assert.equal(fixed[1].durationMs, 0);
+  assert.equal(fixed[2].durationMs, 800);
+});
+
+test("buildInstrumentBreaks and getActiveBreak detect intro and mid-song rests", () => {
+  const notes = [
+    { timeMs: 5000, lane: 0, durationMs: 1000 },
+    { timeMs: 7000, lane: 1, durationMs: 0 }, // only 1000ms gap -> no break
+    { timeMs: 12000, lane: 2, durationMs: 0 }, // 5000ms gap -> break 7000..12000
+  ];
+  const breaks = buildInstrumentBreaks(notes, 3000);
+  assert.deepEqual(breaks, [
+    { startMs: 0, endMs: 5000, isIntro: true },
+    { startMs: 7000, endMs: 12000, isIntro: false },
+  ]);
+  assert.equal(getActiveBreak(breaks, -1000), null);
+  assert.equal(getActiveBreak(breaks, 2000)?.isIntro, true);
+  assert.equal(getActiveBreak(breaks, 5000), null);
+  assert.equal(getActiveBreak(breaks, 8500)?.endMs, 12000);
+  assert.equal(getActiveBreak(breaks, 12000), null);
 });

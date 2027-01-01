@@ -206,6 +206,24 @@ def dedup_and_clip(notes: list[dict[str, int]], duration_ms: int) -> list[dict[s
     return out
 
 
+def clamp_melodic_holds(
+    notes: list[dict[str, int]],
+    min_gap_ms: int = 140,
+    min_hold_ms: int = 220,
+) -> list[dict[str, int]]:
+    """Trim sustain bars so no hold overlaps or crowds the next note head."""
+    out: list[dict[str, int]] = []
+    for i, note in enumerate(notes):
+        dur = note["durationMs"]
+        if dur > 0 and i + 1 < len(notes):
+            max_dur = notes[i + 1]["timeMs"] - note["timeMs"] - min_gap_ms
+            dur = min(dur, max_dur)
+        if dur < min_hold_ms:
+            dur = 0
+        out.append({"timeMs": note["timeMs"], "lane": note["lane"], "durationMs": dur})
+    return out
+
+
 def build_drum_chart(samples: np.ndarray, bpm: float, phase_ms: float, duration_ms: int) -> list[dict[str, int]]:
     rms, low, mid, high, _ = compute_band_energies(samples)
     low_on = onset_curve(low)
@@ -213,7 +231,8 @@ def build_drum_chart(samples: np.ndarray, bpm: float, phase_ms: float, duration_
     high_on = onset_curve(high)
 
     beat_ms = 60000.0 / bpm
-    grid_ms = beat_ms / 4.0  # 16th-note quantization
+    # Quantize to 8th notes so transients from separate drum bands lock cleanly onto the groove
+    grid_ms = beat_ms / 2.0
     min_dist_kick = max(6, int((beat_ms * 0.42) / HOP_MS))
     min_dist_snare = max(6, int((beat_ms * 0.45) / HOP_MS))
     min_dist_hat = max(5, int((beat_ms * 0.40) / HOP_MS))
@@ -302,7 +321,7 @@ def build_melodic_chart(
     for n in dedup_and_clip(notes, duration_ms):
         if n["timeMs"] not in by_time:
             by_time[n["timeMs"]] = n
-    return [by_time[t] for t in sorted(by_time)]
+    return clamp_melodic_holds([by_time[t] for t in sorted(by_time)])
 
 
 def main() -> int:
