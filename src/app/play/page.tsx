@@ -20,7 +20,6 @@ import {
 import { simulateBotResult } from "@/lib/scoring";
 import { getSongAssetBasePath, loadSongPackage } from "@/lib/songLoader";
 import {
-  ALL_PARTS,
   type GameStatus,
   getControlLayoutForPart,
   type HudSnapshot,
@@ -428,7 +427,7 @@ export default function PlayPage() {
               role="group"
               aria-labelledby="part-picker-label"
             >
-              {(song?.meta.parts ?? ALL_PARTS).map((part) => (
+              {(song?.meta.parts ?? []).map((part) => (
                 <button
                   key={part}
                   type="button"
@@ -534,7 +533,7 @@ export default function PlayPage() {
           <section aria-label="Band stems">
             <span className="section-label">Band</span>
             <div className="stem-list">
-              {(song?.meta.parts ?? ALL_PARTS).map((part) => {
+              {(song?.meta.parts ?? []).map((part) => {
                 const isMine = part === selectedPart;
                 const muted = isMine && hud.isPartMuted && isPlaying;
                 return (

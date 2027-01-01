@@ -324,6 +324,23 @@ def build_melodic_chart(
     return clamp_melodic_holds([by_time[t] for t in sorted(by_time)])
 
 
+def is_stem_audible(samples: np.ndarray) -> bool:
+    """Return False when a separated stem is effectively silent (e.g. absent piano)."""
+    if samples.size == 0:
+        return False
+    p95 = float(np.percentile(np.abs(samples), 95))
+    win = SAMPLE_RATE // 2
+    n_win = len(samples) // win
+    if n_win == 0:
+        return p95 >= 0.008
+    active = sum(
+        1
+        for i in range(n_win)
+        if float(np.sqrt(np.mean(samples[i * win : (i + 1) * win] ** 2))) > 0.01
+    )
+    return p95 >= 0.008 and active >= max(2, int(n_win * 0.02))
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Generate tempo-quantized charts from stems.")
     parser.add_argument("song_dir", type=Path, help="Path to storage/songs/<song_id>")
@@ -340,58 +357,61 @@ def main() -> int:
     stems_dir = song_dir / "stems"
     charts_dir = song_dir / "charts"
     charts_dir.mkdir(parents=True, exist_ok=True)
+    stem_files: dict[str, str] = dict(meta.get("stemFiles", {}))
 
     # Detect BPM & beat phase from drums stem
-    drums_pcm = decode_mono_pcm(stems_dir / meta["stemFiles"]["drums"])
+    drums_pcm = decode_mono_pcm(stems_dir / stem_files["drums"])
     _, d_low, d_mid, d_high, _ = compute_band_energies(drums_pcm)
     drum_onset = onset_curve(0.5 * d_low + 0.35 * d_mid + 0.15 * d_high)
     bpm, phase_ms = detect_bpm_and_phase(drum_onset)
-    # Prefer the natural half/double tempo in rock range (75..150) — keep ~82 BPM as detected
     print(f"Detected tempo: {bpm:.2f} BPM | beat phase: {phase_ms:.1f} ms | duration: {duration_ms} ms")
 
     charts: dict[str, list[dict[str, int]]] = {}
-    charts["drums"] = build_drum_chart(drums_pcm, bpm, phase_ms, duration_ms)
+    if is_stem_audible(drums_pcm):
+        charts["drums"] = build_drum_chart(drums_pcm, bpm, phase_ms, duration_ms)
+    else:
+        print("skipping drums: stem is silent / not present")
 
-    if "bass" in meta["stemFiles"]:
-        bass_pcm = decode_mono_pcm(stems_dir / meta["stemFiles"]["bass"])
-        charts["bass"] = build_melodic_chart(
-            bass_pcm, bpm, phase_ms, duration_ms,
-            grid_div=2, threshold=0.24, min_gap_beats=0.5, sustain_ratio=0.48,
+    part_specs: list[tuple[str, int, float, float, float]] = [
+        ("bass", 2, 0.24, 0.5, 0.48),
+        ("keys", 2, 0.20, 0.5, 0.45),
+        ("lead", 2, 0.22, 0.5, 0.42),
+        ("rhythm", 2, 0.20, 0.5, 0.45),
+    ]
+    for part, grid_div, threshold, min_gap_beats, sustain_ratio in part_specs:
+        fname = stem_files.get(part)
+        if not fname:
+            continue
+        stem_path = stems_dir / fname
+        if not stem_path.is_file():
+            continue
+        pcm = decode_mono_pcm(stem_path)
+        if not is_stem_audible(pcm):
+            print(f"skipping {part}: stem is silent / not present")
+            continue
+        notes = build_melodic_chart(
+            pcm, bpm, phase_ms, duration_ms,
+            grid_div=grid_div, threshold=threshold,
+            min_gap_beats=min_gap_beats, sustain_ratio=sustain_ratio,
         )
-
-    if "keys" in meta["stemFiles"]:
-        keys_pcm = decode_mono_pcm(stems_dir / meta["stemFiles"]["keys"])
-        k_rms, *_ = compute_band_energies(keys_pcm)
-        if float(np.percentile(k_rms, 95)) < 0.005 and "lead" in meta["stemFiles"]:
-            # htdemucs_6s often leaves piano.ogg nearly silent and folds piano into guitar/other.
-            # Derive a slower chord-rhythm keys chart on strong beats from lead/backing energy.
-            print("keys stem is nearly silent; deriving beat-aligned chord chart from lead/backing energy")
-            ref_pcm = decode_mono_pcm(stems_dir / meta["stemFiles"]["lead"])
-            charts["keys"] = build_melodic_chart(
-                ref_pcm, bpm, phase_ms, duration_ms,
-                grid_div=1, threshold=0.28, min_gap_beats=1.0, sustain_ratio=0.45,
-            )
+        if notes:
+            charts[part] = notes
         else:
-            charts["keys"] = build_melodic_chart(
-                keys_pcm, bpm, phase_ms, duration_ms,
-                grid_div=2, threshold=0.20, min_gap_beats=0.5, sustain_ratio=0.45,
-            )
+            print(f"skipping {part}: no audible notes detected")
 
-    if "lead" in meta["stemFiles"]:
-        lead_pcm = decode_mono_pcm(stems_dir / meta["stemFiles"]["lead"])
-        charts["lead"] = build_melodic_chart(
-            lead_pcm, bpm, phase_ms, duration_ms,
-            grid_div=2, threshold=0.22, min_gap_beats=0.5, sustain_ratio=0.42,
-        )
+    part_order = ["drums", "bass", "rhythm", "keys", "lead"]
+    active_parts = [p for p in part_order if p in charts]
+    meta["parts"] = active_parts
+    meta["stemFiles"] = {p: stem_files[p] for p in active_parts if p in stem_files}
 
-    if "rhythm" in meta["stemFiles"]:
-        rhythm_pcm = decode_mono_pcm(stems_dir / meta["stemFiles"]["rhythm"])
-        charts["rhythm"] = build_melodic_chart(
-            rhythm_pcm, bpm, phase_ms, duration_ms,
-            grid_div=2, threshold=0.20, min_gap_beats=0.5, sustain_ratio=0.45,
-        )
+    # Remove stale chart files for omitted parts so old silent charts are not left around
+    for part in part_order:
+        stale_chart = charts_dir / f"{part}.json"
+        if part not in charts and stale_chart.exists():
+            stale_chart.unlink()
 
-    for part, notes in charts.items():
+    for part in active_parts:
+        notes = charts[part]
         chart_path = charts_dir / f"{part}.json"
         # Save as Hard baseline so Stage 5's Easy/Normal/Hard selector thins cleanly
         chart_path.write_text(
@@ -404,6 +424,7 @@ def main() -> int:
 
     meta["bpm"] = round(bpm, 2)
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    print(f"updated song.json parts={active_parts}")
 
     return 0
 
