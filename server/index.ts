@@ -174,11 +174,21 @@ const httpServer = createServer((req, res) => {
       res.end(JSON.stringify({ error: "Stem not found." }));
       return;
     }
-    const size = statSync(stemPath).size;
+    const info = statSync(stemPath);
+    const etag = `"${info.size}-${Math.floor(info.mtimeMs)}"`;
+    if (req.headers["if-none-match"] === etag) {
+      res.writeHead(304, {
+        ETag: etag,
+        "Cache-Control": "public, max-age=86400",
+      });
+      res.end();
+      return;
+    }
     res.writeHead(200, {
       "Content-Type": file.endsWith(".mp3") ? "audio/mpeg" : "audio/ogg",
-      "Content-Length": String(size),
-      "Cache-Control": "no-store",
+      "Content-Length": String(info.size),
+      ETag: etag,
+      "Cache-Control": "public, max-age=86400",
     });
     createReadStream(stemPath).pipe(res);
     return;

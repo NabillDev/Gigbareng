@@ -75,12 +75,14 @@ export class BandAudioEngine {
     const total = meta.parts.length;
     let loaded = 0;
     const nextBuffers = new Map<InstrumentPart, AudioBuffer>();
+    // Allow browser/edge caching for remote tunnel stems while keeping local dev uncached.
+    const stemCache: RequestCache = /^https?:\/\//.test(basePath) ? "default" : "no-store";
 
     await Promise.all(
       meta.parts.map(async (part) => {
         const stemFile = meta.stemFiles?.[part] ?? `${part}.ogg`;
         const res = await fetch(`${basePath}/stems/${stemFile}`, {
-          cache: "no-store",
+          cache: stemCache,
         });
         if (!res.ok) {
           throw new Error(`Could not load ${part} audio stem (${res.status}).`);
@@ -98,7 +100,7 @@ export class BandAudioEngine {
     if (meta.hasBacking) {
       const backingFile = meta.backingFile ?? "backing.ogg";
       const backingRes = await fetch(`${basePath}/stems/${backingFile}`, {
-        cache: "no-store",
+        cache: stemCache,
       });
       if (backingRes.ok) {
         nextBacking = await ctx.decodeAudioData(await backingRes.arrayBuffer());
@@ -110,7 +112,7 @@ export class BandAudioEngine {
     if (meta.hasVocals) {
       const vocalsFile = meta.vocalsFile ?? "vocals.ogg";
       const vocalsRes = await fetch(`${basePath}/stems/${vocalsFile}`, {
-        cache: "no-store",
+        cache: stemCache,
       });
       if (vocalsRes.ok) {
         nextVocals = await ctx.decodeAudioData(await vocalsRes.arrayBuffer());
