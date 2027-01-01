@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
+import { MultiplayerTierModal } from "@/components/MultiplayerTierModal";
 import { ResultsView } from "@/components/ResultsView";
 import { NoteHighwayController } from "@/game/highway";
 import { BandAudioEngine } from "@/lib/audioEngine";
@@ -18,6 +19,7 @@ import {
   formatKeyLabel,
   loadKeyBindings,
 } from "@/lib/keybindings";
+import type { JudgmentEvent } from "@/lib/performance";
 import type {
   LiveScorePayload,
   RoomActionResult,
@@ -74,6 +76,8 @@ export default function MultiplayerPage() {
   const lastLiveEmitMsRef = useRef<number>(0);
   const lastSentMutedRef = useRef<boolean>(false);
   const pendingStartRef = useRef<{ startAtServerMs: number; songId: string } | null>(null);
+  const lastJudgmentLogRef = useRef<JudgmentEvent[]>([]);
+  const prevPhaseRef = useRef<string | null>(null);
 
   const [connected, setConnected] = useState(false);
   const [myId, setMyId] = useState<string | null>(null);
@@ -93,6 +97,8 @@ export default function MultiplayerPage() {
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [copiedCode, setCopiedCode] = useState(false);
   const [waitingResults, setWaitingResults] = useState(false);
+  const [showTierModal, setShowTierModal] = useState(false);
+  const [lastJudgmentLog, setLastJudgmentLog] = useState<JudgmentEvent[]>([]);
 
   const songCatalogRef = useRef<SongMeta[]>([]);
   roomRef.current = room;
@@ -256,12 +262,24 @@ export default function MultiplayerPage() {
     });
 
     socket.on("room:state", (nextRoom: RoomState) => {
+      const prevPhase = prevPhaseRef.current;
+      prevPhaseRef.current = nextRoom.phase;
       setRoom(nextRoom);
       syncTeammateMutes(nextRoom);
+      if (nextRoom.phase === "results" && prevPhase !== "results") {
+        setLastJudgmentLog(lastJudgmentLogRef.current);
+        setShowTierModal(true);
+      } else if (nextRoom.phase !== "results") {
+        setShowTierModal(false);
+      }
       if (nextRoom.phase !== "playing") {
         setWaitingResults(false);
         audioRef.current?.stop();
         highwayRef.current?.stop("ready");
+      }
+      if (nextRoom.phase === "lobby") {
+        lastJudgmentLogRef.current = [];
+        setLastJudgmentLog([]);
       }
     });
 
@@ -334,6 +352,9 @@ export default function MultiplayerPage() {
         socketRef.current?.emit("game:progress", payload);
       },
       onSongEnd: (snapshot) => {
+        const log = highwayRef.current?.getJudgmentLog() ?? [];
+        lastJudgmentLogRef.current = log;
+        setLastJudgmentLog(log);
         setHud(snapshot);
         setWaitingResults(true);
         const payload: LiveScorePayload = {
@@ -437,6 +458,10 @@ export default function MultiplayerPage() {
     audioRef.current?.stop();
     highwayRef.current?.stop("ready");
     socketRef.current?.emit("room:leave");
+    lastJudgmentLogRef.current = [];
+    prevPhaseRef.current = null;
+    setLastJudgmentLog([]);
+    setShowTierModal(false);
     setRoom(null);
     setErrorMsg(null);
     setWaitingResults(false);
@@ -965,6 +990,15 @@ export default function MultiplayerPage() {
 
       {room && room.phase === "results" && room.results && (
         <main className="cal-main">
+          <div className="tier-reopen-bar">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setShowTierModal(true)}
+            >
+              View Tier &amp; Breakdown
+            </button>
+          </div>
           <ResultsView
             songTitle={currentSong?.title ?? room.songId}
             results={room.results.map((r) => ({
@@ -979,6 +1013,17 @@ export default function MultiplayerPage() {
             footnote="Final scores are broadcast from the room server so all players see identical results."
             onPlayAgain={() => emitAck("room:return-lobby", undefined)}
             onChangePart={handleLeave}
+          />
+          <MultiplayerTierModal
+            open={showTierModal}
+            songTitle={currentSong?.title ?? room.songId}
+            durationMs={currentSong?.durationMs ?? hud.durationMs}
+            myId={myId}
+            results={room.results}
+            judgmentLog={lastJudgmentLog}
+            isHost={isHost}
+            onClose={() => setShowTierModal(false)}
+            onBackToLobby={() => emitAck("room:return-lobby", undefined)}
           />
         </main>
       )}

@@ -19,6 +19,7 @@ import {
   judgeTimingDelta,
   LANE_COUNT,
 } from "../lib/scoring.ts";
+import type { JudgmentEvent } from "../lib/performance.ts";
 import type {
   ChartNote,
   ControlLayout,
@@ -104,6 +105,7 @@ export class NoteHighwayController {
   private pressedLanes = new Set<number>();
   private activeHolds = new Map<number, RuntimeNote>();
   private bursts: HitBurst[] = [];
+  private judgmentLog: JudgmentEvent[] = [];
 
   private rafId: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
@@ -176,6 +178,7 @@ export class NoteHighwayController {
     this.pressedLanes.clear();
     this.activeHolds.clear();
     this.bursts = [];
+    this.judgmentLog = [];
     if (params.status) {
       this.status = params.status;
     }
@@ -224,6 +227,7 @@ export class NoteHighwayController {
     this.pressedLanes.clear();
     this.activeHolds.clear();
     this.bursts = [];
+    this.judgmentLog = [];
     this.status = nextStatus;
     this.renderFrame(0);
     this.pushHud(0, true);
@@ -237,6 +241,10 @@ export class NoteHighwayController {
     }
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+  }
+
+  getJudgmentLog(): JudgmentEvent[] {
+    return [...this.judgmentLog];
   }
 
   private getSongTimeMs(): number {
@@ -369,11 +377,17 @@ export class NoteHighwayController {
     lane: number,
     songTimeMs: number,
   ): void {
+    const roundedDelta = deltaMs === null ? null : Math.round(deltaMs);
     this.scoreState = applyJudgment(this.scoreState, judgment);
     this.lastJudgment = judgment;
-    this.lastJudgmentDeltaMs = deltaMs === null ? null : Math.round(deltaMs);
+    this.lastJudgmentDeltaMs = roundedDelta;
     this.lastJudgmentSeq += 1;
     this.lastJudgmentTimeMs = songTimeMs;
+    this.judgmentLog.push({
+      timeMs: Math.max(0, Math.round(songTimeMs)),
+      judgment,
+      deltaMs: roundedDelta,
+    });
     this.bursts.push({ lane, judgment, bornTimeMs: songTimeMs });
     this.pushHud(songTimeMs, true);
   }
