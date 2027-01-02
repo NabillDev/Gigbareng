@@ -9,6 +9,10 @@ import {
   mapDrumMidiPitchToLane,
   thinChartNotes,
 } from "./midiMapper.ts";
+import {
+  formatSongLoadStatus,
+  getSongAssetBasePath,
+} from "./songLoader.ts";
 import { LocalDiskStorage } from "./storage.ts";
 import {
   detectAudioFormat,
@@ -104,4 +108,25 @@ test("midiMapper maps melodic pitches, GM drums, holds, and thins per difficulty
   assert.equal(chart.notes[0].durationMs, 600);
   assert.equal(chart.notes[2].lane, 4);
   assert.equal(chart.notes[2].durationMs, 0);
+});
+
+test("songLoader formats loading status and asset base paths cleanly", () => {
+  assert.equal(
+    formatSongLoadStatus({ phase: "metadata", loaded: 0, total: 5, bytesLoaded: 0 }),
+    "Loading song metadata & charts...",
+  );
+  assert.equal(
+    formatSongLoadStatus({
+      phase: "downloading",
+      loaded: 3,
+      total: 6,
+      bytesLoaded: 3 * 1024 * 1024,
+    }),
+    "Downloading stems (3 of 6 · 3.0 MB)",
+  );
+  assert.equal(
+    formatSongLoadStatus({ phase: "decoding", loaded: 6, total: 6, bytesLoaded: 0 }),
+    "Decoding stems (6 of 6)",
+  );
+  assert.equal(getSongAssetBasePath("demo"), "/songs/demo");
 });

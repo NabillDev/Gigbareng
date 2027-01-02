@@ -932,6 +932,26 @@ input:disabled {
   letter-spacing: 0.04em;
 }
 
+.tier-solo-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tier-solo-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.tier-solo-stat strong {
+  font-size: 1.05rem;
+}
+
 .tier-ok-text { color: var(--ok); }
 .tier-warn-text { color: var(--warn); }
 .tier-danger-text { color: var(--danger); }
@@ -939,6 +959,9 @@ input:disabled {
 @media (max-width: 680px) {
   .tier-modal {
     padding: 18px 16px;
+  }
+  .tier-solo-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .tier-insights {
     grid-template-columns: 1fr;

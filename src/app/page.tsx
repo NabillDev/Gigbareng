@@ -23,6 +23,7 @@ export default function HomePage() {
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [privateLocked, setPrivateLocked] = useState(false);
+  const [remoteOffline, setRemoteOffline] = useState(false);
 
   const fetchSongs = useCallback(async () => {
     setLoading(true);
@@ -31,6 +32,7 @@ export default function HomePage() {
       const data = await fetchSongCatalog();
       setSongs(data.songs.filter((s) => s.id !== "demo"));
       setPrivateLocked(data.privateListingLocked);
+      setRemoteOffline(data.remoteConfigured && !data.remoteReachable);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to load song library.");
     } finally {
@@ -180,7 +182,9 @@ export default function HomePage() {
             <p>
               {query
                 ? `No songs match "${query}".`
-                : "No songs found in this library yet."}
+                : remoteOffline
+                  ? "Song server is offline. Start npm run host:online on the host machine, then retry."
+                  : "No songs found in this library yet."}
             </p>
             <div className="cal-actions">
               {query ? (
@@ -190,6 +194,14 @@ export default function HomePage() {
                   onClick={() => setQuery("")}
                 >
                   Clear Search
+                </button>
+              ) : remoteOffline ? (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => void fetchSongs()}
+                >
+                  Retry
                 </button>
               ) : (
                 <Link href="/upload" className="btn btn-primary">

@@ -7,6 +7,7 @@
     "dev": "next dev",
     "dev:server": "node server/index.ts",
     "dev:all": "node scripts/dev-all.mjs",
+    "host:online": "node scripts/host-online.mjs",
     "build": "next build",
     "postinstall": "prisma generate",
     "start": "next start",

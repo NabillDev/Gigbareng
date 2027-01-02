@@ -1,5 +1,17 @@
 import type { ChartData, InstrumentPart, LoadedSong, SongMeta } from "./types.ts";
 
+export type SongLoadPhase = "metadata" | "downloading" | "decoding";
+
+export interface SongLoadStatus {
+  phase: SongLoadPhase;
+  loaded: number;
+  total: number;
+  bytesLoaded: number;
+}
+
+const META_TIMEOUT_MS = 15000;
+const REMOTE_CATALOG_TIMEOUT_MS = 10000;
+
 const VALID_PARTS = new Set<InstrumentPart>([
   "drums",
   "lead",
@@ -7,6 +19,38 @@ const VALID_PARTS = new Set<InstrumentPart>([
   "bass",
   "keys",
 ]);
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(
+        "Request timed out while loading song data. Check that the song server is online.",
+      );
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+export function formatSongLoadStatus(progress: SongLoadStatus): string {
+  if (progress.phase === "metadata") {
+    return "Loading song metadata & charts...";
+  }
+  if (progress.phase === "downloading") {
+    const mb = (progress.bytesLoaded / (1024 * 1024)).toFixed(1);
+    return `Downloading stems (${progress.loaded} of ${progress.total} · ${mb} MB)`;
+  }
+  return `Decoding stems (${progress.loaded} of ${progress.total})`;
+}
 
 function isSongMeta(value: unknown): value is SongMeta {
   if (!value || typeof value !== "object") return false;
@@ -57,8 +101,10 @@ export async function fetchSongCatalog(): Promise<{
   songs: SongMeta[];
   privateListingLocked: boolean;
   loadedRemoteSongs: boolean;
+  remoteConfigured: boolean;
+  remoteReachable: boolean;
 }> {
-  const res = await fetch("/api/songs", { cache: "no-store" });
+  const res = await fetchWithTimeout("/api/songs", { cache: "no-store" }, META_TIMEOUT_MS);
   if (!res.ok) {
     throw new Error(`Could not load songs (${res.status}).`);
   }
@@ -76,11 +122,17 @@ export async function fetchSongCatalog(): Promise<{
   }
 
   let loadedRemoteSongs = false;
+  let remoteReachable = false;
   const remoteOrigin = getRemoteSongOrigin();
   if (remoteOrigin) {
     try {
-      const remoteRes = await fetch(`${remoteOrigin}/songs`, { cache: "no-store" });
+      const remoteRes = await fetchWithTimeout(
+        `${remoteOrigin}/songs`,
+        { cache: "no-store" },
+        REMOTE_CATALOG_TIMEOUT_MS,
+      );
       if (remoteRes.ok) {
+        remoteReachable = true;
         const remoteData = (await remoteRes.json()) as { songs?: SongMeta[] };
         for (const song of remoteData.songs ?? []) {
           if (isSongMeta(song) && !seen.has(song.id)) {
@@ -99,6 +151,8 @@ export async function fetchSongCatalog(): Promise<{
     songs: merged,
     privateListingLocked: Boolean(data.privateListingLocked) && !loadedRemoteSongs,
     loadedRemoteSongs,
+    remoteConfigured: Boolean(remoteOrigin),
+    remoteReachable,
   };
 }
 
@@ -106,7 +160,7 @@ export async function loadSongPackage(basePath = "/songs/demo"): Promise<LoadedS
   const isApi =
     basePath.startsWith("/api/songs/") || /^https?:\/\//.test(basePath);
   const metaUrl = isApi ? basePath : `${basePath}/song.json`;
-  const metaRes = await fetch(metaUrl, { cache: "no-store" });
+  const metaRes = await fetchWithTimeout(metaUrl, { cache: "no-store" }, META_TIMEOUT_MS);
   if (!metaRes.ok) {
     throw new Error(`Could not load song metadata (${metaRes.status}).`);
   }
@@ -121,7 +175,7 @@ export async function loadSongPackage(basePath = "/songs/demo"): Promise<LoadedS
       const chartUrl = isApi
         ? `${basePath}/charts/${part}`
         : `${basePath}/charts/${part}.json`;
-      const res = await fetch(chartUrl);
+      const res = await fetchWithTimeout(chartUrl, { cache: "no-store" }, META_TIMEOUT_MS);
       if (!res.ok) {
         throw new Error(`Could not load ${part} chart (${res.status}).`);
       }

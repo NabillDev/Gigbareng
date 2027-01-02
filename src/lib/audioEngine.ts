@@ -1,8 +1,40 @@
 import type { InstrumentPart, SongMeta } from "./types.ts";
 
+export interface StemLoadProgress {
+  phase: "downloading" | "decoding";
+  loaded: number;
+  total: number;
+  bytesLoaded: number;
+}
+
+const STEM_FETCH_TIMEOUT_MS = 30000;
+
 interface ActiveStemNode {
   source: AudioBufferSourceNode;
   gain: GainNode;
+}
+
+async function fetchStemBytes(
+  url: string,
+  cache: RequestCache,
+  label: string,
+): Promise<ArrayBuffer> {
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), STEM_FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, { cache, signal: controller.signal });
+    if (!res.ok) {
+      throw new Error(`Could not load ${label} audio stem (${res.status}).`);
+    }
+    return await res.arrayBuffer();
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new Error(`Timed out downloading ${label} stem. Check your connection.`);
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
 }
 
 export class BandAudioEngine {
@@ -64,58 +96,99 @@ export class BandAudioEngine {
   async preloadSong(
     meta: SongMeta,
     basePath = "/songs/demo",
-    onProgress?: (loaded: number, total: number) => void,
+    onProgress?: (loaded: number, total: number, progress?: StemLoadProgress) => void,
   ): Promise<void> {
+    const tracks: Array<
+      | { kind: "part"; part: InstrumentPart; file: string }
+      | { kind: "backing"; file: string }
+      | { kind: "vocals"; file: string }
+    > = meta.parts.map((part) => ({
+      kind: "part",
+      part,
+      file: meta.stemFiles?.[part] ?? `${part}.ogg`,
+    }));
+    if (meta.hasBacking) {
+      tracks.push({ kind: "backing", file: meta.backingFile ?? "backing.ogg" });
+    }
+    if (meta.hasVocals) {
+      tracks.push({ kind: "vocals", file: meta.vocalsFile ?? "vocals.ogg" });
+    }
+
+    const total = tracks.length;
     if (this.loadedSongId === meta.id && this.buffers.size === meta.parts.length) {
-      onProgress?.(meta.parts.length, meta.parts.length);
+      onProgress?.(total, total, {
+        phase: "decoding",
+        loaded: total,
+        total,
+        bytesLoaded: 0,
+      });
       return;
     }
 
     const ctx = this.ensureContext();
-    const total = meta.parts.length;
-    let loaded = 0;
-    const nextBuffers = new Map<InstrumentPart, AudioBuffer>();
-    // Allow browser/edge caching for remote tunnel stems while keeping local dev uncached.
     const stemCache: RequestCache = /^https?:\/\//.test(basePath) ? "default" : "no-store";
+    let downloaded = 0;
+    let decoded = 0;
+    let bytesLoaded = 0;
 
-    await Promise.all(
-      meta.parts.map(async (part) => {
-        const stemFile = meta.stemFiles?.[part] ?? `${part}.ogg`;
-        const res = await fetch(`${basePath}/stems/${stemFile}`, {
-          cache: stemCache,
-        });
-        if (!res.ok) {
-          throw new Error(`Could not load ${part} audio stem (${res.status}).`);
+    onProgress?.(0, total, {
+      phase: "downloading",
+      loaded: 0,
+      total,
+      bytesLoaded: 0,
+    });
+
+    const decodedTracks = await Promise.all(
+      tracks.map(async (track) => {
+        const label = track.kind === "part" ? track.part : track.kind;
+        let arrayBuf: ArrayBuffer;
+        try {
+          arrayBuf = await fetchStemBytes(
+            `${basePath}/stems/${track.file}`,
+            stemCache,
+            label,
+          );
+        } catch (err) {
+          if (track.kind === "part") {
+            throw err;
+          }
+          downloaded += 1;
+          decoded += 1;
+          return { track, audioBuf: null as AudioBuffer | null };
         }
-        const arrayBuf = await res.arrayBuffer();
+
+        bytesLoaded += arrayBuf.byteLength;
+        downloaded += 1;
+        onProgress?.(downloaded, total, {
+          phase: "downloading",
+          loaded: downloaded,
+          total,
+          bytesLoaded,
+        });
+
         const audioBuf = await ctx.decodeAudioData(arrayBuf);
-        nextBuffers.set(part, audioBuf);
-        loaded += 1;
-        onProgress?.(loaded, total);
+        decoded += 1;
+        onProgress?.(decoded, total, {
+          phase: "decoding",
+          loaded: decoded,
+          total,
+          bytesLoaded,
+        });
+        return { track, audioBuf };
       }),
     );
 
-    // Optional backing stem per PRD song package schema; only fetched when declared.
+    const nextBuffers = new Map<InstrumentPart, AudioBuffer>();
     let nextBacking: AudioBuffer | null = null;
-    if (meta.hasBacking) {
-      const backingFile = meta.backingFile ?? "backing.ogg";
-      const backingRes = await fetch(`${basePath}/stems/${backingFile}`, {
-        cache: stemCache,
-      });
-      if (backingRes.ok) {
-        nextBacking = await ctx.decodeAudioData(await backingRes.arrayBuffer());
-      }
-    }
-
-    // Optional vocals stem toggled independently in Solo and Multiplayer.
     let nextVocals: AudioBuffer | null = null;
-    if (meta.hasVocals) {
-      const vocalsFile = meta.vocalsFile ?? "vocals.ogg";
-      const vocalsRes = await fetch(`${basePath}/stems/${vocalsFile}`, {
-        cache: stemCache,
-      });
-      if (vocalsRes.ok) {
-        nextVocals = await ctx.decodeAudioData(await vocalsRes.arrayBuffer());
+    for (const { track, audioBuf } of decodedTracks) {
+      if (!audioBuf) continue;
+      if (track.kind === "part") {
+        nextBuffers.set(track.part, audioBuf);
+      } else if (track.kind === "backing") {
+        nextBacking = audioBuf;
+      } else {
+        nextVocals = audioBuf;
       }
     }
 

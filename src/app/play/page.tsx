@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MultiplayerTierModal } from "@/components/MultiplayerTierModal";
 import { ResultsView } from "@/components/ResultsView";
 import { NoteHighwayController } from "@/game/highway";
 import { BandAudioEngine } from "@/lib/audioEngine";
@@ -17,8 +18,14 @@ import {
   formatKeyLabel,
   loadKeyBindings,
 } from "@/lib/keybindings";
+import type { JudgmentEvent } from "@/lib/performance";
 import { simulateBotResult } from "@/lib/scoring";
-import { getSongAssetBasePath, loadSongPackage } from "@/lib/songLoader";
+import {
+  formatSongLoadStatus,
+  getSongAssetBasePath,
+  loadSongPackage,
+  type SongLoadStatus,
+} from "@/lib/songLoader";
 import {
   type GameStatus,
   getControlLayoutForPart,
@@ -66,15 +73,21 @@ export default function PlayPage() {
   const difficultyRef = useRef<ChartDifficulty>("Normal");
   const statusRef = useRef<GameStatus>("loading");
   const pausedRef = useRef(false);
+  const showTierModalRef = useRef(false);
 
   const [song, setSong] = useState<LoadedSong | null>(null);
-  const [selectedSongId, setSelectedSongId] = useState<string>("demo");
+  const [selectedSongId, setSelectedSongId] = useState<string | null>(null);
   const [selectedPart, setSelectedPart] = useState<InstrumentPart>("lead");
   const [difficulty, setDifficulty] = useState<ChartDifficulty>("Normal");
   const [vocalsEnabled, setVocalsEnabled] = useState(true);
   const [status, setStatus] = useState<GameStatus>("loading");
   const [menuOpen, setMenuOpen] = useState(false);
-  const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
+  const [loadProgress, setLoadProgress] = useState<SongLoadStatus>({
+    phase: "metadata",
+    loaded: 0,
+    total: 5,
+    bytesLoaded: 0,
+  });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deviceOffsetMs, setDeviceOffsetMs] = useState(0);
   const [keyBindings, setKeyBindings] = useState<KeyBindings>(() =>
@@ -82,6 +95,8 @@ export default function PlayPage() {
   );
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [results, setResults] = useState<PartResult[] | null>(null);
+  const [lastJudgmentLog, setLastJudgmentLog] = useState<JudgmentEvent[]>([]);
+  const [showTierModal, setShowTierModal] = useState(false);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   songRef.current = song;
@@ -89,6 +104,7 @@ export default function PlayPage() {
   difficultyRef.current = difficulty;
   statusRef.current = status;
   pausedRef.current = menuOpen;
+  showTierModalRef.current = showTierModal;
 
   const syncHighwayChart = useCallback(
     (
@@ -128,10 +144,7 @@ export default function PlayPage() {
     setDeviceOffsetMs(loadAudioOffsetMs());
     setKeyBindings(loadKeyBindings());
     const params = new URLSearchParams(window.location.search);
-    const initialId = params.get("song");
-    if (initialId) {
-      setSelectedSongId(initialId);
-    }
+    setSelectedSongId(params.get("song") || "demo");
     const vocalsParam = params.get("vocals");
     if (vocalsParam === "0") {
       setVocalsEnabled(false);
@@ -150,6 +163,8 @@ export default function PlayPage() {
           setHud(snapshot);
         },
         onSongEnd: (snapshot) => {
+          const log = highwayRef.current?.getJudgmentLog() ?? [];
+          setLastJudgmentLog(log);
           setHud(snapshot);
           setMenuOpen(false);
           const currentSong = songRef.current;
@@ -175,6 +190,7 @@ export default function PlayPage() {
               return simulateBotResult(part, notes);
             });
             setResults(bandResults);
+            setShowTierModal(true);
           }
           setStatus("ended");
         },
@@ -192,6 +208,8 @@ export default function PlayPage() {
 
   // Load selected song metadata, charts, and audio stems.
   useEffect(() => {
+    if (!selectedSongId) return;
+    const songId = selectedSongId;
     let cancelled = false;
     async function load() {
       const audio = audioRef.current;
@@ -199,14 +217,28 @@ export default function PlayPage() {
       setStatus("loading");
       setErrorMsg(null);
       setMenuOpen(false);
-      const basePath = getSongAssetBasePath(selectedSongId);
+      setShowTierModal(false);
+      setLastJudgmentLog([]);
+      setLoadProgress({ phase: "metadata", loaded: 0, total: 5, bytesLoaded: 0 });
+      const basePath = getSongAssetBasePath(songId);
       try {
         const loadedSong = await loadSongPackage(basePath);
         if (cancelled) return;
-        setLoadProgress({ loaded: 0, total: loadedSong.meta.parts.length });
-        await audio.preloadSong(loadedSong.meta, basePath, (loaded, total) => {
+        const totalTracks =
+          loadedSong.meta.parts.length +
+          (loadedSong.meta.hasBacking ? 1 : 0) +
+          (loadedSong.meta.hasVocals ? 1 : 0);
+        setLoadProgress({
+          phase: "downloading",
+          loaded: 0,
+          total: totalTracks,
+          bytesLoaded: 0,
+        });
+        await audio.preloadSong(loadedSong.meta, basePath, (loaded, total, detail) => {
           if (!cancelled) {
-            setLoadProgress({ loaded, total });
+            setLoadProgress(
+              detail ?? { phase: "decoding", loaded, total, bytesLoaded: 0 },
+            );
           }
         });
         if (cancelled) return;
@@ -259,10 +291,11 @@ export default function PlayPage() {
     router.push("/");
   }, [router]);
 
-  // Escape opens/closes the Pause & Home menu during gameplay or setup.
+  // Escape opens/closes the Pause & Home menu (when the Tier modal isn't open).
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (showTierModalRef.current) return;
       event.preventDefault();
       if (pausedRef.current) {
         void closeMenu();
@@ -278,6 +311,8 @@ export default function PlayPage() {
     if (status === "playing" || !song) return;
     setSelectedPart(part);
     setResults(null);
+    setShowTierModal(false);
+    setLastJudgmentLog([]);
     syncHighwayChart(song, part, difficulty, deviceOffsetMs, keyBindings, "ready");
     setStatus("ready");
   };
@@ -286,6 +321,8 @@ export default function PlayPage() {
     if (status === "playing" || !song) return;
     setDifficulty(diff);
     setResults(null);
+    setShowTierModal(false);
+    setLastJudgmentLog([]);
     syncHighwayChart(song, selectedPart, diff, deviceOffsetMs, keyBindings, "ready");
     setStatus("ready");
   };
@@ -301,6 +338,8 @@ export default function PlayPage() {
 
     setErrorMsg(null);
     setResults(null);
+    setShowTierModal(false);
+    setLastJudgmentLog([]);
     setMenuOpen(false);
     controller.stop("ready");
     const latestOffset = loadAudioOffsetMs();
@@ -325,6 +364,8 @@ export default function PlayPage() {
     audioRef.current?.stop();
     setMenuOpen(false);
     setResults(null);
+    setShowTierModal(false);
+    setLastJudgmentLog([]);
     if (song) {
       syncHighwayChart(song, selectedPart, difficulty, deviceOffsetMs, keyBindings, "ready");
     } else {
@@ -396,7 +437,7 @@ export default function PlayPage() {
 
           {status === "loading" && (
             <div className="state-banner" role="status" aria-live="polite">
-              Decoding stems ({loadProgress.loaded} of {loadProgress.total})
+              {formatSongLoadStatus(loadProgress)}
             </div>
           )}
 
@@ -664,6 +705,15 @@ export default function PlayPage() {
 
             {status === "ended" && results && song && !menuOpen && (
               <div className="results-overlay">
+                <div className="tier-reopen-bar">
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => setShowTierModal(true)}
+                  >
+                    View Tier &amp; Breakdown
+                  </button>
+                </div>
                 <ResultsView
                   songTitle={song.meta.title}
                   results={results}
@@ -674,6 +724,19 @@ export default function PlayPage() {
               </div>
             )}
           </div>
+          {status === "ended" && results && song && (
+            <MultiplayerTierModal
+              open={showTierModal}
+              mode="solo"
+              songTitle={song.meta.title}
+              durationMs={song.meta.durationMs}
+              results={[]}
+              soloSummary={results.find((r) => r.role === "you") ?? null}
+              judgmentLog={lastJudgmentLog}
+              onClose={() => setShowTierModal(false)}
+              onPlayAgain={() => void handleStart()}
+            />
+          )}
         </section>
       </main>
     </div>

@@ -8,18 +8,31 @@ import {
   type JudgmentEvent,
 } from "@/lib/performance";
 import type { RoomResultRow } from "@/lib/roomTypes";
-import { PART_LABELS } from "@/lib/types";
+import { type InstrumentPart, PART_LABELS } from "@/lib/types";
+
+export interface SoloTierSummary {
+  part: InstrumentPart;
+  score: number;
+  accuracy: number;
+  maxCombo: number;
+  perfect: number;
+  good: number;
+  miss: number;
+}
 
 interface MultiplayerTierModalProps {
   open: boolean;
+  mode?: "multiplayer" | "solo";
   songTitle: string;
   durationMs: number;
-  myId: string | null;
+  myId?: string | null;
   results: RoomResultRow[];
+  soloSummary?: SoloTierSummary | null;
   judgmentLog: JudgmentEvent[];
-  isHost: boolean;
+  isHost?: boolean;
   onClose: () => void;
   onBackToLobby?: () => void;
+  onPlayAgain?: () => void;
 }
 
 function formatClock(ms: number): string {
@@ -41,14 +54,17 @@ function formatTimingBias(avgDeltaMs: number | null): string {
 
 export function MultiplayerTierModal({
   open,
+  mode = "multiplayer",
   songTitle,
   durationMs,
-  myId,
+  myId = null,
   results,
+  soloSummary = null,
   judgmentLog,
-  isHost,
+  isHost = false,
   onClose,
   onBackToLobby,
+  onPlayAgain,
 }: MultiplayerTierModalProps) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -66,8 +82,8 @@ export function MultiplayerTierModal({
   }, [open, onClose]);
 
   const realPlayers = useMemo(
-    () => filterRealPlayerResults(results),
-    [results],
+    () => (mode === "multiplayer" ? filterRealPlayerResults(results) : []),
+    [mode, results],
   );
 
   const myRow = useMemo(
@@ -82,7 +98,11 @@ export function MultiplayerTierModal({
 
   if (!open) return null;
 
-  const myTier = myRow ? getTierForAccuracy(myRow.accuracy) : { tier: summary.tier, label: summary.tierLabel };
+  const isSolo = mode === "solo";
+  const heroSource = isSolo ? soloSummary : myRow;
+  const myTier = heroSource
+    ? getTierForAccuracy(heroSource.accuracy)
+    : { tier: summary.tier, label: summary.tierLabel };
   const maxBucketTotal = Math.max(1, ...summary.buckets.map((b) => b.total));
   const chartW = 560;
   const chartH = 148;
@@ -114,8 +134,8 @@ export function MultiplayerTierModal({
               <h2 id="tier-modal-title">{myTier.label}</h2>
               <p className="song-meta">
                 {songTitle}
-                {myRow
-                  ? ` · ${PART_LABELS[myRow.part]} · ${myRow.accuracy.toFixed(1)}% · ${myRow.score.toLocaleString()} pts`
+                {heroSource
+                  ? ` · ${PART_LABELS[heroSource.part]} · ${heroSource.accuracy.toFixed(1)}% · ${heroSource.score.toLocaleString()} pts`
                   : ""}
               </p>
             </div>
@@ -130,63 +150,91 @@ export function MultiplayerTierModal({
           </button>
         </div>
 
-        <section className="tier-section" aria-labelledby="real-players-heading">
-          <div className="tier-section-head">
-            <h3 id="real-players-heading">Player standings</h3>
-            <span className="song-meta mono">
-              {realPlayers.length} real {realPlayers.length === 1 ? "player" : "players"} (bots excluded)
-            </span>
-          </div>
-
-          {realPlayers.length === 0 ? (
-            <p className="part-note">No real player scores were recorded for this run.</p>
-          ) : (
-            <div className="results-table-wrap">
-              <table className="results-table">
-                <thead>
-                  <tr>
-                    <th scope="col">#</th>
-                    <th scope="col">Player</th>
-                    <th scope="col">Part</th>
-                    <th scope="col">Tier</th>
-                    <th scope="col" className="num">Score</th>
-                    <th scope="col" className="num">Accuracy</th>
-                    <th scope="col" className="num">P / G / M</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {realPlayers.map((player, index) => {
-                    const rowTier = getTierForAccuracy(player.accuracy).tier;
-                    const isMe = player.playerId === myId;
-                    return (
-                      <tr
-                        key={player.playerId ?? `${player.part}-${index}`}
-                        className={isMe ? "results-row-you" : undefined}
-                      >
-                        <td className="mono tabular">{index + 1}</td>
-                        <td>
-                          <strong>{player.nickname}</strong>{" "}
-                          {isMe && <span className="role-tag role-tag-you mono">YOU</span>}
-                        </td>
-                        <td className="part-cell">{PART_LABELS[player.part]}</td>
-                        <td>
-                          <span className={`tier-badge tier-badge-sm tier-${rowTier}`}>
-                            {rowTier}
-                          </span>
-                        </td>
-                        <td className="num tabular">{player.score.toLocaleString()}</td>
-                        <td className="num tabular">{player.accuracy.toFixed(1)}%</td>
-                        <td className="num mono tabular">
-                          {player.perfect} / {player.good} / {player.miss}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+        {isSolo && soloSummary ? (
+          <section className="tier-section" aria-labelledby="solo-run-heading">
+            <h3 id="solo-run-heading" className="sr-only">
+              Solo run summary
+            </h3>
+            <div className="tier-solo-stats tabular">
+              <div className="tier-solo-stat">
+                <span className="hud-label">Score</span>
+                <strong>{soloSummary.score.toLocaleString()}</strong>
+              </div>
+              <div className="tier-solo-stat">
+                <span className="hud-label">Accuracy</span>
+                <strong>{soloSummary.accuracy.toFixed(1)}%</strong>
+              </div>
+              <div className="tier-solo-stat">
+                <span className="hud-label">Max combo</span>
+                <strong>{soloSummary.maxCombo}</strong>
+              </div>
+              <div className="tier-solo-stat">
+                <span className="hud-label">P / G / M</span>
+                <strong className="mono">
+                  {soloSummary.perfect} / {soloSummary.good} / {soloSummary.miss}
+                </strong>
+              </div>
             </div>
-          )}
-        </section>
+          </section>
+        ) : (
+          <section className="tier-section" aria-labelledby="real-players-heading">
+            <div className="tier-section-head">
+              <h3 id="real-players-heading">Player standings</h3>
+              <span className="song-meta mono">
+                {realPlayers.length} real {realPlayers.length === 1 ? "player" : "players"} (bots excluded)
+              </span>
+            </div>
+
+            {realPlayers.length === 0 ? (
+              <p className="part-note">No real player scores were recorded for this run.</p>
+            ) : (
+              <div className="results-table-wrap">
+                <table className="results-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">#</th>
+                      <th scope="col">Player</th>
+                      <th scope="col">Part</th>
+                      <th scope="col">Tier</th>
+                      <th scope="col" className="num">Score</th>
+                      <th scope="col" className="num">Accuracy</th>
+                      <th scope="col" className="num">P / G / M</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {realPlayers.map((player, index) => {
+                      const rowTier = getTierForAccuracy(player.accuracy).tier;
+                      const isMe = player.playerId === myId;
+                      return (
+                        <tr
+                          key={player.playerId ?? `${player.part}-${index}`}
+                          className={isMe ? "results-row-you" : undefined}
+                        >
+                          <td className="mono tabular">{index + 1}</td>
+                          <td>
+                            <strong>{player.nickname}</strong>{" "}
+                            {isMe && <span className="role-tag role-tag-you mono">YOU</span>}
+                          </td>
+                          <td className="part-cell">{PART_LABELS[player.part]}</td>
+                          <td>
+                            <span className={`tier-badge tier-badge-sm tier-${rowTier}`}>
+                              {rowTier}
+                            </span>
+                          </td>
+                          <td className="num tabular">{player.score.toLocaleString()}</td>
+                          <td className="num tabular">{player.accuracy.toFixed(1)}%</td>
+                          <td className="num mono tabular">
+                            {player.perfect} / {player.good} / {player.miss}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
 
         <section className="tier-section" aria-labelledby="perf-graph-heading">
           <div className="tier-section-head">
@@ -346,7 +394,12 @@ export function MultiplayerTierModal({
         </section>
 
         <div className="results-actions">
-          {isHost && onBackToLobby && (
+          {isSolo && onPlayAgain && (
+            <button type="button" className="btn btn-primary" onClick={onPlayAgain}>
+              Play Again
+            </button>
+          )}
+          {!isSolo && isHost && onBackToLobby && (
             <button type="button" className="btn btn-primary" onClick={onBackToLobby}>
               Back to Lobby
             </button>

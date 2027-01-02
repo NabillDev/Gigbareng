@@ -27,7 +27,13 @@ import type {
   RoomState,
 } from "@/lib/roomTypes";
 import { createRealtimeSocket, runClockSync } from "@/lib/socketClient";
-import { fetchSongCatalog, getSongAssetBasePath, loadSongPackage } from "@/lib/songLoader";
+import {
+  fetchSongCatalog,
+  formatSongLoadStatus,
+  getSongAssetBasePath,
+  loadSongPackage,
+  type SongLoadStatus,
+} from "@/lib/songLoader";
 import {
   getControlLayoutForPart,
   type HudSnapshot,
@@ -78,17 +84,24 @@ export default function MultiplayerPage() {
   const pendingStartRef = useRef<{ startAtServerMs: number; songId: string } | null>(null);
   const lastJudgmentLogRef = useRef<JudgmentEvent[]>([]);
   const prevPhaseRef = useRef<string | null>(null);
+  const nicknameInputRef = useRef<HTMLInputElement | null>(null);
 
   const [connected, setConnected] = useState(false);
   const [myId, setMyId] = useState<string | null>(null);
   const [nickname, setNickname] = useState("");
   const [joinCode, setJoinCode] = useState("");
+  const [invitedRoomCode, setInvitedRoomCode] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [room, setRoom] = useState<RoomState | null>(null);
   const [songCatalog, setSongCatalog] = useState<SongMeta[]>([]);
   const [clockEstimate, setClockEstimate] = useState<ClockEstimate | null>(null);
   const [loadingSong, setLoadingSong] = useState(false);
-  const [loadProgress, setLoadProgress] = useState({ loaded: 0, total: 5 });
+  const [loadProgress, setLoadProgress] = useState<SongLoadStatus>({
+    phase: "metadata",
+    loaded: 0,
+    total: 5,
+    bytesLoaded: 0,
+  });
   const [loadedSongId, setLoadedSongId] = useState<string | null>(null);
   const [deviceOffsetMs, setDeviceOffsetMs] = useState(0);
   const [keyBindings, setKeyBindings] = useState<KeyBindings>(() =>
@@ -96,6 +109,7 @@ export default function MultiplayerPage() {
   );
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedInvite, setCopiedInvite] = useState(false);
   const [waitingResults, setWaitingResults] = useState(false);
   const [showTierModal, setShowTierModal] = useState(false);
   const [lastJudgmentLog, setLastJudgmentLog] = useState<JudgmentEvent[]>([]);
@@ -223,10 +237,23 @@ export default function MultiplayerPage() {
     [ensureAudio],
   );
 
-  // Connect Socket.IO client once.
+  // Connect Socket.IO client once, and prefill ?room=CODE invite links.
   useEffect(() => {
     setDeviceOffsetMs(loadAudioOffsetMs());
     setKeyBindings(loadKeyBindings());
+
+    const roomParam = new URLSearchParams(window.location.search).get("room");
+    if (roomParam) {
+      const cleaned = roomParam
+        .replace(/[^a-zA-Z0-9]/g, "")
+        .toUpperCase()
+        .slice(0, 6);
+      if (cleaned) {
+        setJoinCode(cleaned);
+        setInvitedRoomCode(cleaned);
+        window.setTimeout(() => nicknameInputRef.current?.focus(), 0);
+      }
+    }
 
     const socket = createRealtimeSocket();
     socketRef.current = socket;
@@ -410,13 +437,27 @@ export default function MultiplayerPage() {
     async function loadAssets() {
       setLoadingSong(true);
       setErrorMsg(null);
+      setLoadProgress({ phase: "metadata", loaded: 0, total: 5, bytesLoaded: 0 });
       socketRef.current?.emit("room:assets-loaded", { loaded: false });
       try {
         const pkg = await loadSongPackage(basePath);
         if (cancelled) return;
-        setLoadProgress({ loaded: 0, total: pkg.meta.parts.length });
-        await ensureAudio().preloadSong(pkg.meta, basePath, (loaded, total) => {
-          if (!cancelled) setLoadProgress({ loaded, total });
+        const totalTracks =
+          pkg.meta.parts.length +
+          (pkg.meta.hasBacking ? 1 : 0) +
+          (pkg.meta.hasVocals ? 1 : 0);
+        setLoadProgress({
+          phase: "downloading",
+          loaded: 0,
+          total: totalTracks,
+          bytesLoaded: 0,
+        });
+        await ensureAudio().preloadSong(pkg.meta, basePath, (loaded, total, detail) => {
+          if (!cancelled) {
+            setLoadProgress(
+              detail ?? { phase: "decoding", loaded, total, bytesLoaded: 0 },
+            );
+          }
         });
         if (cancelled) return;
         loadedSongRef.current = pkg;
@@ -488,6 +529,18 @@ export default function MultiplayerPage() {
       window.setTimeout(() => setCopiedCode(false), 1600);
     } catch {
       setCopiedCode(false);
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (!room) return;
+    const inviteUrl = `${window.location.origin}/multiplayer?room=${encodeURIComponent(room.code)}`;
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedInvite(true);
+      window.setTimeout(() => setCopiedInvite(false), 1600);
+    } catch {
+      setCopiedInvite(false);
     }
   };
 
@@ -577,11 +630,18 @@ export default function MultiplayerPage() {
             </div>
           )}
 
+          {invitedRoomCode && (
+            <div className="state-banner" role="status">
+              Invite link detected for room <strong className="mono">{invitedRoomCode}</strong>. Enter a nickname below and click Join Room.
+            </div>
+          )}
+
           <section className="cal-panel">
             <label htmlFor="mp-nickname" className="section-label">
               Nickname
             </label>
             <input
+              ref={nicknameInputRef}
               id="mp-nickname"
               type="text"
               className="text-input"
@@ -655,6 +715,13 @@ export default function MultiplayerPage() {
               <button
                 type="button"
                 className="btn btn-secondary"
+                onClick={() => void handleCopyInviteLink()}
+              >
+                {copiedInvite ? "Link Copied" : "Copy Invite Link"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
                 onClick={() => void handleResyncClock()}
               >
                 Sync Clock
@@ -677,7 +744,7 @@ export default function MultiplayerPage() {
 
           {loadingSong && (
             <div className="state-banner" role="status" aria-live="polite">
-              Decoding stems ({loadProgress.loaded} of {loadProgress.total})
+              {formatSongLoadStatus(loadProgress)}
             </div>
           )}
 
