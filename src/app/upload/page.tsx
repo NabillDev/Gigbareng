@@ -3,6 +3,7 @@
 import JSZip from "jszip";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { AppHeader } from "@/components/AppHeader";
 import {
   ALL_PARTS,
   type InstrumentPart,
@@ -209,31 +210,7 @@ export default function UploadPage() {
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link href="/" className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span>Gigbareng</span>
-          </Link>
-          <nav className="nav" aria-label="Main navigation">
-            <Link href="/" className="nav-link">
-              Songs
-            </Link>
-            <Link href="/multiplayer" className="nav-link">
-              Multiplayer
-            </Link>
-            <Link href="/upload" className="nav-link" aria-current="page">
-              Upload
-            </Link>
-            <Link href="/controls" className="nav-link">
-              Controls
-            </Link>
-            <Link href="/calibration" className="nav-link">
-              Calibration
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppHeader active="upload" />
 
       <main className="cal-main">
         <section className="cal-head">

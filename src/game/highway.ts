@@ -519,8 +519,8 @@ export class NoteHighwayController {
     const w = parent ? parent.clientWidth : 760;
     const h = parent ? parent.clientHeight : 560;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(320, w);
-    this.height = Math.max(360, h);
+    this.width = Math.max(240, w);
+    this.height = Math.max(200, h);
     this.canvas.width = Math.round(this.width * dpr);
     this.canvas.height = Math.round(this.height * dpr);
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -547,10 +547,12 @@ export class NoteHighwayController {
     ctx.fillStyle = "#12100E";
     ctx.fillRect(0, 0, w, h);
 
-    const trackW = Math.min(w - 48, 560);
+    const compact = h < 420 || w < 480;
+    const sidePad = w < 480 ? 10 : w < 640 ? 20 : 48;
+    const trackW = Math.min(w - sidePad * 2, 560);
     const trackX = Math.round((w - trackW) / 2);
     const colW = trackW / columnCount;
-    const hitY = isDrums ? h - 122 : h - 92;
+    const hitY = isDrums ? h - (compact ? 86 : 122) : h - (compact ? 64 : 92);
 
     ctx.fillStyle = "#1A1714";
     ctx.fillRect(trackX, 0, trackW, h);
@@ -632,7 +634,7 @@ export class NoteHighwayController {
         const ratio = Math.min(1, remainingMs / totalMs);
         const countdownSec = Math.ceil(remainingMs / 1000);
         const isFinalLeadIn = remainingMs <= 3000;
-        const boxW = Math.min(trackW - 48, 240);
+        const boxW = Math.min(trackW - 20, 240);
         const boxH = 82;
         const boxX = Math.round((w - boxW) / 2);
         const boxY = this.isPartMuted ? 58 : 20;
@@ -670,7 +672,7 @@ export class NoteHighwayController {
     }
 
     // Draw drum kick bars behind pad notes so simultaneous kick+snare hits stay clear.
-    const padInset = Math.max(8, colW * 0.11);
+    const padInset = Math.max(4, colW * 0.1);
     const noteH = 16;
     if (isDrums) {
       for (const note of this.notes) {
@@ -689,8 +691,8 @@ export class NoteHighwayController {
     }
 
     // Receptors and keycaps
-    const padH = 44;
-    const padY = hitY + 16;
+    const padH = compact ? 30 : 44;
+    const padY = hitY + (compact ? 10 : 16);
     for (let col = 0; col < columnCount; col += 1) {
       const laneIdx = isDrums ? col + 1 : col;
       const x = trackX + col * colW;
@@ -714,20 +716,24 @@ export class NoteHighwayController {
       ctx.fillStyle = pressed ? "#141210" : "#F4EFE6";
       ctx.font =
         keyText.length > 2
-          ? '700 13px "Overpass Mono", ui-monospace, monospace'
-          : '700 17px "Overpass Mono", ui-monospace, monospace';
+          ? `700 ${compact ? 11 : 13}px "Overpass Mono", ui-monospace, monospace`
+          : `700 ${compact ? 14 : 17}px "Overpass Mono", ui-monospace, monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(
         keyText,
         x + colW / 2,
-        padY + (isDrums ? 18 : padH / 2) + (pressed ? 2 : 0),
+        padY + (isDrums ? (compact ? 11 : 18) : padH / 2) + (pressed ? 2 : 0),
       );
 
       if (isDrums) {
         ctx.fillStyle = pressed ? "#141210" : "#C2B8AA";
-        ctx.font = '600 10px "Archivo", system-ui, sans-serif';
-        ctx.fillText(DRUM_PAD_NAMES[col], x + colW / 2, padY + 34 + (pressed ? 2 : 0));
+        ctx.font = `600 ${compact ? 9 : 10}px "Archivo", system-ui, sans-serif`;
+        ctx.fillText(
+          DRUM_PAD_NAMES[col],
+          x + colW / 2,
+          padY + (compact ? 23 : 34) + (pressed ? 2 : 0),
+        );
       }
     }
 
@@ -735,8 +741,8 @@ export class NoteHighwayController {
     if (isDrums) {
       const kickPressed = this.pressedLanes.has(0);
       const kickKey = formatKeyLabel(this.bindings[0] ?? "space");
-      const kickY = padY + padH + 10;
-      const kickH = 34;
+      const kickY = padY + padH + (compact ? 6 : 10);
+      const kickH = compact ? 24 : 34;
       ctx.fillStyle = kickPressed ? DRUM_COLORS[0] : "#25211D";
       ctx.strokeStyle = kickPressed ? DRUM_COLORS[0] : "#7B7065";
       ctx.lineWidth = 1.5;
@@ -752,7 +758,7 @@ export class NoteHighwayController {
       ctx.stroke();
 
       ctx.fillStyle = kickPressed ? "#141210" : "#F4EFE6";
-      ctx.font = '700 13px "Overpass Mono", ui-monospace, monospace';
+      ctx.font = `700 ${compact ? 11 : 13}px "Overpass Mono", ui-monospace, monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(
@@ -763,7 +769,7 @@ export class NoteHighwayController {
     }
 
     // Notes and hold sustain bars
-    const tailInset = Math.max(20, colW * 0.34);
+    const tailInset = Math.max(10, colW * 0.34);
     for (const note of this.notes) {
       if (isDrums && note.lane === 0) continue;
       const noteEndMs = note.timeMs + note.durationMs;

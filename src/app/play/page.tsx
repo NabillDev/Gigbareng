@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppHeader } from "@/components/AppHeader";
 import { MultiplayerTierModal } from "@/components/MultiplayerTierModal";
 import { ResultsView } from "@/components/ResultsView";
 import { TouchPads } from "@/components/TouchPads";
@@ -74,6 +75,7 @@ function formatClock(ms: number): string {
 export default function PlayPage() {
   const router = useRouter();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const highwayColRef = useRef<HTMLElement | null>(null);
   const audioRef = useRef<BandAudioEngine | null>(null);
   const highwayRef = useRef<NoteHighwayController | null>(null);
   const songRef = useRef<LoadedSong | null>(null);
@@ -378,6 +380,13 @@ export default function PlayPage() {
       await audio.startAll(5.0, undefined, vocalsEnabled);
       controller.start();
       setStatus("playing");
+      if (window.matchMedia("(max-width: 820px)").matches) {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        highwayColRef.current?.scrollIntoView({
+          behavior: reduced ? "auto" : "smooth",
+          block: "start",
+        });
+      }
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Audio playback could not start.";
@@ -425,31 +434,7 @@ export default function PlayPage() {
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link href="/" className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span>Gigbareng</span>
-          </Link>
-          <nav className="nav" aria-label="Main navigation">
-            <Link href="/" className="nav-link">
-              Songs
-            </Link>
-            <Link href="/multiplayer" className="nav-link">
-              Multiplayer
-            </Link>
-            <Link href="/upload" className="nav-link">
-              Upload
-            </Link>
-            <Link href="/controls" className="nav-link">
-              Controls
-            </Link>
-            <Link href="/calibration" className="nav-link">
-              Calibration
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppHeader />
 
       <main className="stage-main">
         <aside className="console-col" aria-label="Song controls and score">
@@ -727,7 +712,28 @@ export default function PlayPage() {
           </div>
         </aside>
 
-        <section className="highway-col" aria-label="Note highway">
+        <section
+          ref={highwayColRef}
+          className="highway-col"
+          aria-label="Note highway"
+        >
+          <div className="mobile-live-bar" aria-label="Compact score controls">
+            <div className="mobile-live-metrics mono tabular">
+              <span>
+                <strong>{hud.score.toLocaleString()}</strong> pts
+              </span>
+              <span>C{hud.combo}</span>
+              <span>x{hud.multiplier}</span>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-compact"
+              onClick={() => void openMenu()}
+            >
+              Menu
+            </button>
+          </div>
+
           <div className="progress-row mono tabular">
             <span>{formatClock(hud.songTimeMs)}</span>
             <div

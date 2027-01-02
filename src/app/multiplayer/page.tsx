@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
+import { AppHeader } from "@/components/AppHeader";
 import { MultiplayerTierModal } from "@/components/MultiplayerTierModal";
 import { ResultsView } from "@/components/ResultsView";
 import { TouchPads } from "@/components/TouchPads";
@@ -708,31 +709,7 @@ export default function MultiplayerPage() {
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link href="/" className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span>Gigbareng</span>
-          </Link>
-          <nav className="nav" aria-label="Main navigation">
-            <Link href="/" className="nav-link">
-              Songs
-            </Link>
-            <Link href="/multiplayer" className="nav-link" aria-current="page">
-              Multiplayer
-            </Link>
-            <Link href="/upload" className="nav-link">
-              Upload
-            </Link>
-            <Link href="/controls" className="nav-link">
-              Controls
-            </Link>
-            <Link href="/calibration" className="nav-link">
-              Calibration
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppHeader active="multiplayer" />
 
       {!room && (
         <main className="cal-main">
@@ -1174,7 +1151,7 @@ export default function MultiplayerPage() {
       )}
 
       {room && room.phase === "playing" && (
-        <main className="stage-main">
+        <main className="stage-main stage-main-mp-playing">
           <aside className="console-col" aria-label="Live band status">
             <div className="song-head">
               <h1>{currentSong?.title ?? room.songId}</h1>
@@ -1342,6 +1319,23 @@ export default function MultiplayerPage() {
           </aside>
 
           <section className="highway-col" aria-label="Note highway">
+            <div className="mobile-live-bar" aria-label="Compact score controls">
+              <div className="mobile-live-metrics mono tabular">
+                <span>
+                  <strong>{hud.score.toLocaleString()}</strong> pts
+                </span>
+                <span>C{hud.combo}</span>
+                <span>x{hud.multiplier}</span>
+              </div>
+              <button
+                type="button"
+                className="btn btn-secondary btn-compact"
+                onClick={handleLeave}
+              >
+                Leave
+              </button>
+            </div>
+
             <div className="progress-row mono tabular">
               <span>{formatClock(hud.songTimeMs)}</span>
               <div

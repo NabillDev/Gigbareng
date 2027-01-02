@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppHeader } from "@/components/AppHeader";
 import {
   getSongBestEntry,
   loadPersonalBests,
@@ -91,31 +92,7 @@ export default function HomePage() {
 
   return (
     <div className="shell">
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link href="/" className="brand">
-            <span className="brand-mark" aria-hidden="true" />
-            <span>Gigbareng</span>
-          </Link>
-          <nav className="nav" aria-label="Main navigation">
-            <Link href="/" className="nav-link" aria-current="page">
-              Songs
-            </Link>
-            <Link href="/multiplayer" className="nav-link">
-              Multiplayer
-            </Link>
-            <Link href="/upload" className="nav-link">
-              Upload
-            </Link>
-            <Link href="/controls" className="nav-link">
-              Controls
-            </Link>
-            <Link href="/calibration" className="nav-link">
-              Calibration
-            </Link>
-          </nav>
-        </div>
-      </header>
+      <AppHeader active="songs" />
 
       <main className="home-main">
         <section className="home-head">
