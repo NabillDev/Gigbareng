@@ -1,11 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   analyzePerformance,
+  expandWireBreakdown,
   filterRealPlayerResults,
   getTierForAccuracy,
   type JudgmentEvent,
+  type PerformanceSummary,
 } from "@/lib/performance";
 import type { RoomResultRow } from "@/lib/roomTypes";
 import { type InstrumentPart, PART_LABELS } from "@/lib/types";
@@ -67,9 +69,13 @@ export function MultiplayerTierModal({
   onPlayAgain,
 }: MultiplayerTierModalProps) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [selectedPlayerId, setSelectedPlayerId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setSelectedPlayerId(null);
+      return;
+    }
     closeBtnRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -91,15 +97,46 @@ export function MultiplayerTierModal({
     [realPlayers, myId],
   );
 
-  const summary = useMemo(
-    () => analyzePerformance(judgmentLog, durationMs, 10),
-    [judgmentLog, durationMs],
-  );
+  const inspectedPlayer = useMemo(() => {
+    if (mode === "solo") return null;
+    if (selectedPlayerId) {
+      const match = realPlayers.find((r) => r.playerId === selectedPlayerId);
+      if (match) return match;
+    }
+    return myRow ?? realPlayers[0] ?? null;
+  }, [mode, selectedPlayerId, realPlayers, myRow]);
+
+  const { summary, hasChartData } = useMemo((): {
+    summary: PerformanceSummary;
+    hasChartData: boolean;
+  } => {
+    const localSummary = analyzePerformance(judgmentLog, durationMs, 10);
+    if (mode === "solo") {
+      return { summary: localSummary, hasChartData: judgmentLog.length > 0 };
+    }
+    if (!inspectedPlayer) {
+      return { summary: localSummary, hasChartData: judgmentLog.length > 0 };
+    }
+    if (inspectedPlayer.playerId === myId && judgmentLog.length > 0) {
+      return { summary: localSummary, hasChartData: true };
+    }
+    if (inspectedPlayer.breakdown) {
+      return {
+        summary: expandWireBreakdown(inspectedPlayer.breakdown, durationMs),
+        hasChartData: true,
+      };
+    }
+    return { summary: localSummary, hasChartData: false };
+  }, [mode, inspectedPlayer, myId, judgmentLog, durationMs]);
 
   if (!open) return null;
 
   const isSolo = mode === "solo";
   const heroSource = isSolo ? soloSummary : myRow;
+  const chartSubject =
+    isSolo || !inspectedPlayer || inspectedPlayer.playerId === myId
+      ? "you"
+      : `${inspectedPlayer.nickname} (${PART_LABELS[inspectedPlayer.part]})`;
   const myTier = heroSource
     ? getTierForAccuracy(heroSource.accuracy)
     : { tier: summary.tier, label: summary.tierLabel };
@@ -182,6 +219,7 @@ export function MultiplayerTierModal({
               <h3 id="real-players-heading">Player standings</h3>
               <span className="song-meta mono">
                 {realPlayers.length} real {realPlayers.length === 1 ? "player" : "players"} (bots excluded)
+                {realPlayers.length > 1 ? " · Click a player to inspect graph" : ""}
               </span>
             </div>
 
@@ -205,14 +243,33 @@ export function MultiplayerTierModal({
                     {realPlayers.map((player, index) => {
                       const rowTier = getTierForAccuracy(player.accuracy).tier;
                       const isMe = player.playerId === myId;
+                      const isSelected =
+                        inspectedPlayer?.playerId !== null &&
+                        inspectedPlayer?.playerId === player.playerId;
+                      const rowClass = isSelected
+                        ? "results-row-selected"
+                        : isMe
+                          ? "results-row-you"
+                          : undefined;
                       return (
                         <tr
                           key={player.playerId ?? `${player.part}-${index}`}
-                          className={isMe ? "results-row-you" : undefined}
+                          className={rowClass}
                         >
                           <td className="mono tabular">{index + 1}</td>
                           <td>
-                            <strong>{player.nickname}</strong>{" "}
+                            {player.playerId ? (
+                              <button
+                                type="button"
+                                className="tier-player-pick"
+                                aria-pressed={isSelected}
+                                onClick={() => setSelectedPlayerId(player.playerId)}
+                              >
+                                <strong>{player.nickname}</strong>
+                              </button>
+                            ) : (
+                              <strong>{player.nickname}</strong>
+                            )}{" "}
                             {isMe && <span className="role-tag role-tag-you mono">YOU</span>}
                           </td>
                           <td className="part-cell">{PART_LABELS[player.part]}</td>
@@ -238,7 +295,7 @@ export function MultiplayerTierModal({
 
         <section className="tier-section" aria-labelledby="perf-graph-heading">
           <div className="tier-section-head">
-            <h3 id="perf-graph-heading">Where you hit or missed across the song</h3>
+            <h3 id="perf-graph-heading">Where {chartSubject} hit or missed across the song</h3>
             <div className="tier-legend mono" aria-hidden="true">
               <span>
                 <i className="tier-dot tier-dot-p" /> Perfect
@@ -252,9 +309,11 @@ export function MultiplayerTierModal({
             </div>
           </div>
 
-          {judgmentLog.length === 0 ? (
+          {!hasChartData ? (
             <p className="part-note">
-              Detailed timing graph is only available right after you finish playing the song in this tab.
+              {!isSolo && inspectedPlayer && inspectedPlayer.playerId !== myId
+                ? `${inspectedPlayer.nickname} has no detailed timing breakdown for this run.`
+                : "Detailed timing graph is only available right after you finish playing the song in this tab."}
             </p>
           ) : (
             <div className="tier-chart-wrap">
@@ -343,7 +402,7 @@ export function MultiplayerTierModal({
             </div>
           )}
 
-          {judgmentLog.length > 0 && (
+          {hasChartData && (
             <div className="tier-insights">
               <div className="tier-insight">
                 <span className="tier-insight-label tier-ok-text mono">Strongest</span>

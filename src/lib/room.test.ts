@@ -142,3 +142,40 @@ test("RoomManager reassigns host if host disconnects in lobby", () => {
   assert.equal(left?.room?.hostId, "g1");
   assert.equal(left?.room?.players.length, 1);
 });
+
+test("RoomManager keeps sanitized breakdown for humans and omits it for bots", () => {
+  const rm = makeManager();
+  const code = rm.createRoom("h1", "Host").room!.code;
+  rm.claimPart("h1", "lead");
+  rm.setAssetsLoaded("h1", true);
+  rm.setReady("h1", true);
+  rm.startGame("h1", 10000);
+
+  const final = rm.finishPlayer("h1", {
+    score: 200,
+    combo: 2,
+    multiplier: 1,
+    maxCombo: 2,
+    perfect: 2,
+    good: 0,
+    miss: 0,
+    accuracy: 100,
+    isMuted: false,
+    breakdown: {
+      buckets: [
+        { p: 2, g: 0, m: 0 },
+        { p: 0, g: 0, m: 0 },
+      ],
+      avgDeltaMs: -4,
+      earlyCount: 0,
+      onTimeCount: 2,
+      lateCount: 0,
+    },
+  });
+
+  const hostRow = final?.room.results?.find((r) => r.playerId === "h1");
+  const botRow = final?.room.results?.find((r) => r.role === "bot");
+  assert.equal(hostRow?.breakdown?.buckets.length, 2);
+  assert.equal(hostRow?.breakdown?.avgDeltaMs, -4);
+  assert.equal(botRow?.breakdown, undefined);
+});

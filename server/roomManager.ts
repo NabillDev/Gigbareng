@@ -1,4 +1,8 @@
 import { type ChartDifficulty, isChartDifficulty } from "../src/lib/difficulty.ts";
+import {
+  type CompactPerformanceBreakdown,
+  sanitizeWireBreakdown,
+} from "../src/lib/performance.ts";
 import { getSongEntry } from "../src/lib/songs.ts";
 import {
   applyHoldTicks,
@@ -30,6 +34,7 @@ export type SongPartsLookup = (songId: string) => InstrumentPart[] | null;
 interface InternalPlayer extends RoomPlayer {
   disconnectedAtSongMs: number | null;
   wasBotTakeover: boolean;
+  breakdown?: CompactPerformanceBreakdown;
 }
 
 interface InternalRoom {
@@ -90,6 +95,7 @@ function resetPlayerScores(player: InternalPlayer): void {
   player.finished = false;
   player.disconnectedAtSongMs = null;
   player.wasBotTakeover = false;
+  player.breakdown = undefined;
 }
 
 export class RoomManager {
@@ -425,6 +431,7 @@ export class RoomManager {
         player.miss,
       );
       player.isMuted = false;
+      player.breakdown = sanitizeWireBreakdown(payload.breakdown);
     }
     player.finished = true;
 
@@ -534,6 +541,7 @@ export class RoomManager {
             occupant.miss,
           ),
           totalNotes: notes.length,
+          breakdown: occupant.breakdown,
         });
       } else if (occupant && occupant.wasBotTakeover) {
         // Keep the player's played score and let a bot finish remaining notes so all clients agree.

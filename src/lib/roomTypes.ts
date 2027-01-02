@@ -1,4 +1,5 @@
 import type { ChartDifficulty } from "./difficulty.ts";
+import type { CompactPerformanceBreakdown } from "./performance.ts";
 import type { InstrumentPart, PartResult } from "./types.ts";
 
 export type RoomPhase = "lobby" | "playing" | "results";
@@ -28,6 +29,7 @@ export interface RoomResultRow extends PartResult {
   playerId: string | null;
   nickname: string;
   isBotTakeover?: boolean;
+  breakdown?: CompactPerformanceBreakdown;
 }
 
 export interface RoomState {
@@ -52,6 +54,7 @@ export interface LiveScorePayload {
   miss: number;
   accuracy: number;
   isMuted: boolean;
+  breakdown?: CompactPerformanceBreakdown;
 }
 
 export interface RoomActionResult {

@@ -1,3 +1,4 @@
+import { getStemDownloadUrls } from "./songLoader.ts";
 import type { InstrumentPart, SongMeta } from "./types.ts";
 
 export interface StemLoadProgress {
@@ -48,6 +49,9 @@ export class BandAudioEngine {
   private vocalsNode: AudioBufferSourceNode | null = null;
   private vocalsGain: GainNode | null = null;
   private vocalsBuffer: AudioBuffer | null = null;
+  private masterVolume = 0.85;
+  private vocalsVolume = 1;
+  private vocalsEnabled = true;
   private startAudioTimeSec = 0;
   private maxBufferDurationSec = 0;
   private playing = false;
@@ -63,7 +67,7 @@ export class BandAudioEngine {
       }
       this.ctx = new AudioCtx({ latencyHint: "interactive" });
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = 0.85;
+      this.masterGain.gain.value = this.masterVolume;
       this.masterGain.connect(this.ctx.destination);
     }
     return this.ctx;
@@ -126,7 +130,6 @@ export class BandAudioEngine {
     }
 
     const ctx = this.ensureContext();
-    const stemCache: RequestCache = /^https?:\/\//.test(basePath) ? "default" : "no-store";
     let downloaded = 0;
     let decoded = 0;
     let bytesLoaded = 0;
@@ -141,16 +144,23 @@ export class BandAudioEngine {
     const decodedTracks = await Promise.all(
       tracks.map(async (track) => {
         const label = track.kind === "part" ? track.part : track.kind;
-        let arrayBuf: ArrayBuffer;
-        try {
-          arrayBuf = await fetchStemBytes(
-            `${basePath}/stems/${track.file}`,
-            stemCache,
-            label,
-          );
-        } catch (err) {
+        const urls = getStemDownloadUrls(meta.id, basePath, track.file);
+        let arrayBuf: ArrayBuffer | null = null;
+        let lastErr: unknown = null;
+        for (const url of urls) {
+          const cache: RequestCache = /^https?:\/\//.test(url) ? "default" : "no-store";
+          try {
+            arrayBuf = await fetchStemBytes(url, cache, label);
+            break;
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        if (!arrayBuf) {
           if (track.kind === "part") {
-            throw err;
+            throw lastErr instanceof Error
+              ? lastErr
+              : new Error(`Could not load ${label} audio stem.`);
           }
           downloaded += 1;
           decoded += 1;
@@ -265,10 +275,11 @@ export class BandAudioEngine {
       this.backingNode = backingSource;
     }
 
+    this.vocalsEnabled = includeVocals;
     if (this.vocalsBuffer && safeOffset < this.vocalsBuffer.duration) {
       const vocalsSource = this.ctx.createBufferSource();
       const vocalsGain = this.ctx.createGain();
-      const targetGain = includeVocals ? 1 : 0;
+      const targetGain = includeVocals ? this.vocalsVolume : 0;
       vocalsSource.buffer = this.vocalsBuffer;
       vocalsGain.gain.value = targetGain;
       vocalsGain.gain.setValueAtTime(targetGain, this.ctx.currentTime);
@@ -283,11 +294,35 @@ export class BandAudioEngine {
     return safeStart;
   }
 
+  setMasterVolume(volume: number): void {
+    const safe = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 0.85;
+    this.masterVolume = safe;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.masterGain.gain.setTargetAtTime(safe, this.ctx.currentTime, 0.015);
+    }
+  }
+
+  setVocalsVolume(volume: number): void {
+    const safe = Number.isFinite(volume) ? Math.max(0, Math.min(1, volume)) : 1;
+    this.vocalsVolume = safe;
+    if (this.vocalsGain && this.ctx) {
+      const target = this.vocalsEnabled ? safe : 0;
+      this.vocalsGain.gain.cancelScheduledValues(this.ctx.currentTime);
+      this.vocalsGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.015);
+    }
+  }
+
   setVocalsEnabled(enabled: boolean): void {
+    this.vocalsEnabled = enabled;
     const ctx = this.ctx;
     if (!this.vocalsGain || !ctx) return;
     this.vocalsGain.gain.cancelScheduledValues(ctx.currentTime);
-    this.vocalsGain.gain.setTargetAtTime(enabled ? 1 : 0, ctx.currentTime, 0.01);
+    this.vocalsGain.gain.setTargetAtTime(
+      enabled ? this.vocalsVolume : 0,
+      ctx.currentTime,
+      0.01,
+    );
   }
 
   setPartMuted(part: InstrumentPart, muted: boolean): void {

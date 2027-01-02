@@ -12,6 +12,7 @@ import {
 import {
   formatSongLoadStatus,
   getSongAssetBasePath,
+  getStemDownloadUrls,
 } from "./songLoader.ts";
 import { LocalDiskStorage } from "./storage.ts";
 import {
@@ -129,4 +130,28 @@ test("songLoader formats loading status and asset base paths cleanly", () => {
     "Decoding stems (6 of 6)",
   );
   assert.equal(getSongAssetBasePath("demo"), "/songs/demo");
+
+  const prevCdn = process.env.NEXT_PUBLIC_STEM_CDN_URL;
+  try {
+    delete process.env.NEXT_PUBLIC_STEM_CDN_URL;
+    assert.deepEqual(
+      getStemDownloadUrls("song1", "http://localhost:4001/songs/song1", "drums.mp3"),
+      ["http://localhost:4001/songs/song1/stems/drums.mp3"],
+    );
+
+    process.env.NEXT_PUBLIC_STEM_CDN_URL = "https://stems.example.com/";
+    assert.deepEqual(
+      getStemDownloadUrls("song1", "http://localhost:4001/songs/song1", "drums.mp3"),
+      [
+        "https://stems.example.com/songs/song1/stems/drums.mp3",
+        "http://localhost:4001/songs/song1/stems/drums.mp3",
+      ],
+    );
+    assert.deepEqual(getStemDownloadUrls("demo", "/songs/demo", "drums.ogg"), [
+      "/songs/demo/stems/drums.ogg",
+    ]);
+  } finally {
+    if (prevCdn === undefined) delete process.env.NEXT_PUBLIC_STEM_CDN_URL;
+    else process.env.NEXT_PUBLIC_STEM_CDN_URL = prevCdn;
+  }
 });

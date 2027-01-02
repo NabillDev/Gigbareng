@@ -3,6 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  getSongBestEntry,
+  loadPersonalBests,
+  type PersonalBestMap,
+} from "@/lib/personalBest";
 import { fetchSongCatalog } from "@/lib/songLoader";
 import { PART_LABELS, type SongMeta } from "@/lib/types";
 
@@ -19,6 +24,7 @@ export default function HomePage() {
 
   const [songs, setSongs] = useState<SongMeta[]>([]);
   const [vocalsBySong, setVocalsBySong] = useState<Record<string, boolean>>({});
+  const [personalBests, setPersonalBests] = useState<PersonalBestMap>({});
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -48,6 +54,7 @@ export default function HomePage() {
       router.replace(`/play?song=${encodeURIComponent(songParam)}`);
       return;
     }
+    setPersonalBests(loadPersonalBests());
     void fetchSongs();
   }, [fetchSongs, router]);
 
@@ -216,6 +223,7 @@ export default function HomePage() {
           <div className="song-catalog" role="list" aria-label="Available songs">
             {filteredSongs.map((song) => {
               const vocalsOn = vocalsBySong[song.id] ?? true;
+              const best = getSongBestEntry(personalBests, song.id);
               const playHref = song.hasVocals
                 ? `/play?song=${encodeURIComponent(song.id)}&vocals=${vocalsOn ? "1" : "0"}`
                 : `/play?song=${encodeURIComponent(song.id)}`;
@@ -229,6 +237,19 @@ export default function HomePage() {
                       {song.bpm ? <span>{Math.round(song.bpm)} BPM</span> : null}
                       <span>{song.parts.map((p) => PART_LABELS[p]).join(" / ")}</span>
                     </div>
+                    {best && (
+                      <div
+                        className="song-card-best mono tabular"
+                        aria-label={`Personal best tier ${best.entry.tier}`}
+                      >
+                        <span className={`tier-badge tier-badge-sm tier-${best.entry.tier}`}>
+                          {best.entry.tier}
+                        </span>
+                        <span>
+                          Best: {best.entry.score.toLocaleString()} pts ({best.entry.accuracy.toFixed(1)}%) on {PART_LABELS[best.part]}
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <div className="song-card-actions">
                     {song.hasVocals && (

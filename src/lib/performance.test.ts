@@ -2,9 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   analyzePerformance,
+  expandWireBreakdown,
   filterRealPlayerResults,
   getTierForAccuracy,
+  sanitizeWireBreakdown,
+  summarizeBreakdownForWire,
 } from "./performance.ts";
+import {
+  getSongBestEntry,
+  mergePersonalBest,
+  type PersonalBestMap,
+} from "./personalBest.ts";
+import {
+  clampVolume,
+  computeLookaheadMs,
+  normalizeScrollSpeed,
+} from "./preferences.ts";
 import type { RoomResultRow } from "./roomTypes.ts";
 
 test("getTierForAccuracy maps accuracy ranges cleanly to S/A/B/C/D", () => {
@@ -110,4 +123,42 @@ test("analyzePerformance buckets events, computes timing bias, and picks best/we
   assert.equal(summary.lateCount, 0);
   assert.equal(summary.avgDeltaMs, -28);
   assert.equal(summary.tier, "D");
+
+  const wire = summarizeBreakdownForWire(summary);
+  assert.equal(sanitizeWireBreakdown({ buckets: [] }), undefined);
+  assert.equal(sanitizeWireBreakdown({ ...wire })?.buckets.length, 6);
+
+  const expanded = expandWireBreakdown(wire, 30000);
+  assert.equal(expanded.bestBucket?.index, 0);
+  assert.equal(expanded.worstMissBucket?.index, 4);
+  assert.equal(expanded.avgDeltaMs, -28);
+});
+
+test("personalBest merges scores cleanly and picks best song entry", () => {
+  let map: PersonalBestMap = {};
+  const first = mergePersonalBest(map, "song1", "lead", 4200, 91.5, 1000);
+  map = first.map;
+  assert.equal(first.entry.tier, "A");
+
+  // Lower score should not downgrade saved best.
+  const lower = mergePersonalBest(map, "song1", "lead", 3000, 80, 2000);
+  map = lower.map;
+  assert.equal(lower.entry.score, 4200);
+
+  // Higher score on another instrument updates that part and best song summary.
+  const higher = mergePersonalBest(map, "song1", "drums", 6100, 96.2, 3000);
+  map = higher.map;
+  const best = getSongBestEntry(map, "song1");
+  assert.equal(best?.part, "drums");
+  assert.equal(best?.entry.tier, "S");
+  assert.equal(getSongBestEntry(map, "missing"), null);
+});
+
+test("preferences clamp volumes and scale highway lookahead cleanly", () => {
+  assert.equal(normalizeScrollSpeed(1.25), 1.25);
+  assert.equal(normalizeScrollSpeed(99), 1);
+  assert.equal(clampVolume(1.4), 1);
+  assert.equal(clampVolume(-0.2), 0);
+  assert.equal(computeLookaheadMs(1), 1300);
+  assert.equal(computeLookaheadMs(1.25), 1040);
 });

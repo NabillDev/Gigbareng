@@ -1366,6 +1366,16 @@ input:disabled {
   color: var(--text-muted);
 }
 
+.song-card-best {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--text);
+}
+
 .song-card-actions {
   display: inline-flex;
   align-items: center;
@@ -1455,8 +1465,243 @@ input:disabled {
   }
 
   .canvas-frame {
-    height: 480px;
+    height: clamp(280px, 46dvh, 420px);
   }
+}
+
+/* Touch note pads (visible on touch devices and narrow screens) */
+.touch-pads-wrap {
+  display: none;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-pad-grid {
+  display: grid;
+  gap: 8px;
+}
+
+.touch-pad-grid-melodic {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.touch-pad-grid-drums {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.touch-pad {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 58px;
+  padding: 8px 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  border-top-width: 4px;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform 0.05s ease, background-color 0.06s ease;
+}
+
+.touch-pad:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.touch-pad-kick {
+  width: 100%;
+  min-height: 52px;
+}
+
+.touch-pad-key {
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.touch-pad-sub {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+}
+
+.touch-pad.lane-0,
+.touch-pad.drum-0 {
+  border-top-color: #e85d2a;
+}
+
+.touch-pad.lane-1,
+.touch-pad.drum-2 {
+  border-top-color: #e6a82e;
+}
+
+.touch-pad.lane-2,
+.touch-pad.drum-4 {
+  border-top-color: #4ea87e;
+}
+
+.touch-pad.lane-3,
+.touch-pad.drum-3 {
+  border-top-color: #4c92d4;
+}
+
+.touch-pad.lane-4 {
+  border-top-color: #c968a2;
+}
+
+.touch-pad.drum-1 {
+  border-top-color: #e45e4f;
+}
+
+.touch-pad-active.lane-0,
+.touch-pad-active.drum-0 {
+  background: #e85d2a;
+  border-color: #e85d2a;
+  color: var(--bg);
+}
+
+.touch-pad-active.lane-1,
+.touch-pad-active.drum-2 {
+  background: #e6a82e;
+  border-color: #e6a82e;
+  color: var(--bg);
+}
+
+.touch-pad-active.lane-2,
+.touch-pad-active.drum-4 {
+  background: #4ea87e;
+  border-color: #4ea87e;
+  color: var(--bg);
+}
+
+.touch-pad-active.lane-3,
+.touch-pad-active.drum-3 {
+  background: #4c92d4;
+  border-color: #4c92d4;
+  color: var(--bg);
+}
+
+.touch-pad-active.lane-4 {
+  background: #c968a2;
+  border-color: #c968a2;
+  color: var(--bg);
+}
+
+.touch-pad-active.drum-1 {
+  background: #e45e4f;
+  border-color: #e45e4f;
+  color: var(--bg);
+}
+
+.touch-pad-active {
+  transform: translateY(2px);
+}
+
+.touch-pad-active .touch-pad-sub {
+  color: var(--bg);
+}
+
+@media (pointer: coarse), (max-width: 900px) {
+  .touch-pads-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+}
+
+/* Playback scroll speed & audio level controls */
+.prefs-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.speed-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.vol-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.vol-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vol-row .section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0;
+}
+
+.vol-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+/* Teammate selector in tier modal */
+.results-row-selected td {
+  background: rgba(232, 93, 42, 0.14);
+}
+
+.tier-player-pick {
+  appearance: none;
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  margin: -2px -4px;
+  min-height: 28px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+  text-decoration: underline dotted var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.tier-player-pick:hover {
+  color: var(--accent);
+}
+
+.tier-player-pick[aria-pressed="true"] {
+  text-decoration: underline solid var(--accent);
+}
+
+.tier-player-pick:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Discord share panel */
+.discord-share-box {
+  gap: 12px;
+}
+
+.discord-share-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.discord-share-row .text-input {
+  flex: 1 1 240px;
+  min-width: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

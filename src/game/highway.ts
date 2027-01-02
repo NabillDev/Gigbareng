@@ -5,6 +5,7 @@ import {
   formatKeyLabel,
   normalizeKeyToken,
 } from "../lib/keybindings.ts";
+import { computeLookaheadMs } from "../lib/preferences.ts";
 import {
   applyHoldTicks,
   applyJudgment,
@@ -72,7 +73,7 @@ const DRUM_TINTS = [
 ];
 const DRUM_PAD_NAMES = ["Snare", "Hi-hat", "Tom", "Cymbal"];
 
-const LOOKAHEAD_MS = 1300;
+const DEFAULT_LOOKAHEAD_MS = computeLookaheadMs(1);
 const PAST_VISIBLE_MS = 220;
 const HUD_PUSH_INTERVAL_MS = 50;
 
@@ -93,6 +94,7 @@ export class NoteHighwayController {
   private deviceOffsetMs = 0;
   private durationMs = 48000;
   private beatMs = 500;
+  private lookaheadMs = DEFAULT_LOOKAHEAD_MS;
   private status: GameStatus = "idle";
 
   private scoreState: ScoreState = createInitialScoreState();
@@ -147,6 +149,7 @@ export class NoteHighwayController {
     songOffsetMs: number;
     deviceOffsetMs: number;
     bpm?: number;
+    scrollSpeed?: number;
     status?: GameStatus;
   }): void {
     this.activePart = params.part;
@@ -156,6 +159,9 @@ export class NoteHighwayController {
     this.songOffsetMs = params.songOffsetMs;
     this.deviceOffsetMs = params.deviceOffsetMs;
     this.beatMs = params.bpm && params.bpm > 0 ? 60000 / params.bpm : 500;
+    if (params.scrollSpeed !== undefined) {
+      this.lookaheadMs = computeLookaheadMs(params.scrollSpeed);
+    }
     const sanitized =
       params.layout === "drums"
         ? params.notes.map((n) => ({ ...n, durationMs: 0 }))
@@ -247,6 +253,35 @@ export class NoteHighwayController {
     return [...this.judgmentLog];
   }
 
+  setScrollSpeed(scrollSpeed: number): void {
+    const next = computeLookaheadMs(scrollSpeed);
+    if (next === this.lookaheadMs) return;
+    this.lookaheadMs = next;
+    this.renderFrame(this.getSongTimeMs());
+  }
+
+  pressLane(lane: number): boolean {
+    if (this.status !== "playing") return false;
+    if (lane < 0 || lane >= LANE_COUNT) return false;
+    if (this.pressedLanes.has(lane)) return false;
+    this.pressedLanes.add(lane);
+    const songTimeMs = this.getSongTimeMs();
+    this.processPassedNotes(songTimeMs);
+    this.evaluateKeyPress(lane, songTimeMs);
+    return true;
+  }
+
+  releaseLane(lane: number): void {
+    if (lane < 0 || lane >= LANE_COUNT) return;
+    this.pressedLanes.delete(lane);
+    const heldNote = this.activeHolds.get(lane);
+    if (heldNote) {
+      heldNote.holding = false;
+      heldNote.holdFinished = true;
+      this.activeHolds.delete(lane);
+    }
+  }
+
   private getSongTimeMs(): number {
     if (this.status !== "playing") return 0;
     return this.audioEngine.getSongTimeMs(this.songOffsetMs, this.deviceOffsetMs);
@@ -296,24 +331,14 @@ export class NoteHighwayController {
     if (lane === -1) return;
 
     event.preventDefault();
-    this.pressedLanes.add(lane);
-
-    const songTimeMs = this.getSongTimeMs();
-    this.processPassedNotes(songTimeMs);
-    this.evaluateKeyPress(lane, songTimeMs);
+    this.pressLane(lane);
   }
 
   private handleKeyUp(event: KeyboardEvent): void {
     const lane = this.findLaneForEvent(event);
     if (lane === -1) return;
 
-    this.pressedLanes.delete(lane);
-    const heldNote = this.activeHolds.get(lane);
-    if (heldNote) {
-      heldNote.holding = false;
-      heldNote.holdFinished = true;
-      this.activeHolds.delete(lane);
-    }
+    this.releaseLane(lane);
   }
 
   private evaluateKeyPress(lane: number, songTimeMs: number): void {
@@ -505,7 +530,7 @@ export class NoteHighwayController {
   private timeToY(targetTimeMs: number, songTimeMs: number, hitY: number): number {
     const delta = targetTimeMs - songTimeMs;
     const travelHeight = hitY - 24;
-    return hitY - (delta / LOOKAHEAD_MS) * travelHeight;
+    return hitY - (delta / this.lookaheadMs) * travelHeight;
   }
 
   private renderFrame(songTimeMs: number): void {
@@ -558,7 +583,7 @@ export class NoteHighwayController {
 
     // Beat guide lines
     const firstBeat = Math.floor((songTimeMs - PAST_VISIBLE_MS) / this.beatMs) * this.beatMs;
-    for (let beatMs = firstBeat; beatMs <= songTimeMs + LOOKAHEAD_MS; beatMs += this.beatMs) {
+    for (let beatMs = firstBeat; beatMs <= songTimeMs + this.lookaheadMs; beatMs += this.beatMs) {
       if (beatMs < 0) continue;
       const y = this.timeToY(beatMs, songTimeMs, hitY);
       if (y < 0 || y > hitY + 12) continue;
@@ -651,7 +676,7 @@ export class NoteHighwayController {
       for (const note of this.notes) {
         if (note.lane !== 0) continue;
         if (note.timeMs < songTimeMs - PAST_VISIBLE_MS) continue;
-        if (note.timeMs > songTimeMs + LOOKAHEAD_MS) break;
+        if (note.timeMs > songTimeMs + this.lookaheadMs) break;
         if (note.judged && note.judgment !== "miss") continue;
 
         const y = this.timeToY(note.timeMs, songTimeMs, hitY);
@@ -743,7 +768,7 @@ export class NoteHighwayController {
       if (isDrums && note.lane === 0) continue;
       const noteEndMs = note.timeMs + note.durationMs;
       if (noteEndMs < songTimeMs - PAST_VISIBLE_MS) continue;
-      if (note.timeMs > songTimeMs + LOOKAHEAD_MS) break;
+      if (note.timeMs > songTimeMs + this.lookaheadMs) break;
       if (note.judged && note.judgment !== "miss" && !note.holding && note.holdFinished) {
         continue;
       }

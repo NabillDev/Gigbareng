@@ -40,5 +40,24 @@ Vercel Serverless Functions do not support persistent WebSocket servers. Host `s
 ## Optional: Persistent custom uploads on Vercel
 
 Vercel's filesystem is ephemeral and cannot persist SQLite (`storage/bandroom.db`) or uploaded audio files (`storage/songs/`). You have two options if you want persistent uploads:
-- **Fastest option**: deploy the full stack (Next.js, Socket.IO, SQLite, local stems) on a single VPS using `docker-compose.yml` and `Caddyfile`. See `DEPLOY.md`.
-- **Serverless option**: replace SQLite in `prisma/schema.prisma` with Postgres (e.g. Neon or Supabase) and implement the `SongStorage` interface in `src/lib/storage.ts` with object storage (e.g. Vercel Blob or Cloudflare R2).
+- Replace SQLite in `prisma/schema.prisma` with Postgres (e.g. Neon or Supabase) if you also want persistent metadata uploads.
+
+## Step 3: Fast stem downloads via Cloudflare R2 CDN (optional)
+
+Downloading stems straight through a home tunnel can feel slow when friends join from other networks. You can mirror the `.mp3` stems in `storage/songs/` to a public Cloudflare R2 bucket while keeping song metadata and multiplayer sockets on your realtime server:
+
+1. Create a public bucket in Cloudflare R2 (for example `gigbareng-stems`) and enable public `r2.dev` access or attach a custom subdomain like `https://stems.gigbareng.dnxzia.com`.
+2. Allow `GET` and `HEAD` from your web origin (`https://gigbareng.dnxzia.com` and `http://localhost:3000`) in the bucket's CORS policy.
+3. Authenticate Wrangler once (`npx wrangler login`) and sync local stems from `storage/songs/`:
+   ```bash
+   R2_BUCKET=gigbareng-stems npm run sync:r2
+   ```
+   Pass `--dry-run` first if you want to preview the files before uploading.
+4. Set `NEXT_PUBLIC_STEM_CDN_URL=https://stems.gigbareng.dnxzia.com` in Vercel **Environment Variables** and redeploy. If an object is missing on R2, Gigbareng automatically falls back to your realtime server.
+
+## Step 4: One-click Discord room invites (optional)
+
+Players can invite friends straight to a Discord channel from the Multiplayer lobby using **Share to Discord** (Components V2).
+
+- Either paste a channel webhook URL in the lobby UI (saved in browser `localStorage`), or
+- Set `DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...` in Vercel **Environment Variables** so anyone hosting a room can share with one click without pasting a webhook.

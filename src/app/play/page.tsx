@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MultiplayerTierModal } from "@/components/MultiplayerTierModal";
 import { ResultsView } from "@/components/ResultsView";
+import { TouchPads } from "@/components/TouchPads";
 import { NoteHighwayController } from "@/game/highway";
 import { BandAudioEngine } from "@/lib/audioEngine";
 import { loadAudioOffsetMs } from "@/lib/calibration";
@@ -19,6 +20,13 @@ import {
   loadKeyBindings,
 } from "@/lib/keybindings";
 import type { JudgmentEvent } from "@/lib/performance";
+import { recordPersonalBest } from "@/lib/personalBest";
+import {
+  loadPlayerPreferences,
+  type PlayerPreferences,
+  savePlayerPreferences,
+  SCROLL_SPEEDS,
+} from "@/lib/preferences";
 import { simulateBotResult } from "@/lib/scoring";
 import {
   formatSongLoadStatus,
@@ -90,6 +98,13 @@ export default function PlayPage() {
   });
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deviceOffsetMs, setDeviceOffsetMs] = useState(0);
+  const [prefs, setPrefs] = useState<PlayerPreferences>({
+    scrollSpeed: 1,
+    masterVolume: 1,
+    vocalsVolume: 1,
+  });
+  const prefsRef = useRef<PlayerPreferences>(prefs);
+  prefsRef.current = prefs;
   const [keyBindings, setKeyBindings] = useState<KeyBindings>(() =>
     cloneDefaultKeyBindings(),
   );
@@ -133,6 +148,7 @@ export default function PlayPage() {
         songOffsetMs: loadedSong.meta.offsetMs,
         deviceOffsetMs: offsetMs,
         bpm: loadedSong.meta.bpm,
+        scrollSpeed: prefsRef.current.scrollSpeed,
         status: nextStatus,
       });
     },
@@ -143,6 +159,8 @@ export default function PlayPage() {
   useEffect(() => {
     setDeviceOffsetMs(loadAudioOffsetMs());
     setKeyBindings(loadKeyBindings());
+    const savedPrefs = loadPlayerPreferences();
+    setPrefs(savedPrefs);
     const params = new URLSearchParams(window.location.search);
     setSelectedSongId(params.get("song") || "demo");
     const vocalsParam = params.get("vocals");
@@ -153,6 +171,8 @@ export default function PlayPage() {
     }
 
     const audio = new BandAudioEngine();
+    audio.setMasterVolume(savedPrefs.masterVolume);
+    audio.setVocalsVolume(savedPrefs.vocalsVolume);
     audioRef.current = audio;
 
     if (canvasRef.current) {
@@ -170,6 +190,12 @@ export default function PlayPage() {
           const currentSong = songRef.current;
           const activePart = selectedPartRef.current;
           if (currentSong) {
+            recordPersonalBest(
+              currentSong.meta.id,
+              activePart,
+              snapshot.score,
+              snapshot.accuracy,
+            );
             const bandResults: PartResult[] = currentSong.meta.parts.map((part) => {
               const notes = currentSong.charts[part]?.notes ?? [];
               if (part === activePart) {
@@ -380,6 +406,17 @@ export default function PlayPage() {
     audioRef.current?.setVocalsEnabled(next);
   };
 
+  const updatePrefs = (patch: Partial<PlayerPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      savePlayerPreferences(next);
+      audioRef.current?.setMasterVolume(next.masterVolume);
+      audioRef.current?.setVocalsVolume(next.vocalsVolume);
+      highwayRef.current?.setScrollSpeed(next.scrollSpeed);
+      return next;
+    });
+  };
+
   const isPlaying = status === "playing";
   const isLoading = status === "loading";
   const isReady = status === "ready" || status === "ended";
@@ -513,6 +550,62 @@ export default function PlayPage() {
               {vocalsEnabled ? "Vocals: On" : "Vocals: Off"}
             </button>
           )}
+
+          <div className="prefs-grid">
+            <div>
+              <span className="section-label" id="speed-label">
+                Scroll speed
+              </span>
+              <div className="speed-row" role="group" aria-labelledby="speed-label">
+                {SCROLL_SPEEDS.map((spd) => (
+                  <button
+                    key={spd}
+                    type="button"
+                    className="part-btn diff-btn"
+                    aria-pressed={prefs.scrollSpeed === spd}
+                    onClick={() => updatePrefs({ scrollSpeed: spd })}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="vol-grid">
+              <label className="vol-row">
+                <span className="section-label">
+                  Master <span className="mono tabular">{Math.round(prefs.masterVolume * 100)}%</span>
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={5}
+                  value={Math.round(prefs.masterVolume * 100)}
+                  onChange={(e) =>
+                    updatePrefs({ masterVolume: Number(e.target.value) / 100 })
+                  }
+                />
+              </label>
+              {song?.meta.hasVocals && (
+                <label className="vol-row">
+                  <span className="section-label">
+                    Vocals <span className="mono tabular">{Math.round(prefs.vocalsVolume * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(prefs.vocalsVolume * 100)}
+                    onChange={(e) =>
+                      updatePrefs({ vocalsVolume: Number(e.target.value) / 100 })
+                    }
+                  />
+                </label>
+              )}
+            </div>
+          </div>
 
           <div className="transport">
             <button
@@ -724,6 +817,13 @@ export default function PlayPage() {
               </div>
             )}
           </div>
+          <TouchPads
+            layout={activeLayout}
+            bindings={keyBindings[activeLayout]}
+            disabled={!isPlaying || menuOpen}
+            onPressLane={(lane) => highwayRef.current?.pressLane(lane)}
+            onReleaseLane={(lane) => highwayRef.current?.releaseLane(lane)}
+          />
           {status === "ended" && results && song && (
             <MultiplayerTierModal
               open={showTierModal}

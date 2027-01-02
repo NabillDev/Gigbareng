@@ -88,6 +88,24 @@ export function getRemoteSongOrigin(): string | null {
   return configured ? configured.replace(/\/+$/, "") : null;
 }
 
+export function getStemCdnOrigin(): string | null {
+  const configured = process.env.NEXT_PUBLIC_STEM_CDN_URL?.trim();
+  return configured ? configured.replace(/\/+$/, "") : null;
+}
+
+export function getStemDownloadUrls(
+  songId: string,
+  basePath: string,
+  file: string,
+): string[] {
+  const primary = `${basePath}/stems/${file}`;
+  if (songId === "demo") return [primary];
+  const cdnOrigin = getStemCdnOrigin();
+  if (!cdnOrigin) return [primary];
+  const cdnUrl = `${cdnOrigin}/songs/${encodeURIComponent(songId)}/stems/${encodeURIComponent(file)}`;
+  return cdnUrl === primary ? [primary] : [cdnUrl, primary];
+}
+
 export function getSongAssetBasePath(songId: string): string {
   if (songId === "demo") return "/songs/demo";
   const remoteOrigin = getRemoteSongOrigin();

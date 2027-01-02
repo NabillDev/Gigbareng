@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   buildDiscordComponentsV2Payload,
   DISCORD_IS_COMPONENTS_V2_FLAG,
+  isValidDiscordWebhookUrl,
 } from "./discordComponents.ts";
 
 test("buildDiscordComponentsV2Payload emits valid IS_COMPONENTS_V2 structure without legacy fields", () => {
@@ -44,6 +45,36 @@ test("buildDiscordComponentsV2Payload emits valid IS_COMPONENTS_V2 structure wit
   };
   assert.equal(actionRow.type, 1);
   assert.equal(actionRow.components.length, 2);
-  assert.equal(actionRow.components[0].url, "https://gigbareng.vercel.app/multiplayer");
+  assert.equal(
+    actionRow.components[0].url,
+    "https://gigbareng.vercel.app/multiplayer?room=ZZ3EHC",
+  );
   assert.equal(actionRow.components[1].url, "https://gigbareng.vercel.app/");
+});
+
+test("isValidDiscordWebhookUrl validates Discord webhook origins over HTTPS", () => {
+  assert.equal(
+    isValidDiscordWebhookUrl(
+      "https://discord.com/api/webhooks/123456789012345678/abcdefghij_1234567890_token",
+    ),
+    true,
+  );
+  assert.equal(
+    isValidDiscordWebhookUrl(
+      "https://ptb.discord.com/api/webhooks/123456789012345678/abcdefghij_1234567890_token",
+    ),
+    true,
+  );
+  assert.equal(
+    isValidDiscordWebhookUrl(
+      "http://discord.com/api/webhooks/123456789012345678/abcdefghij_1234567890_token",
+    ),
+    false,
+  );
+  assert.equal(
+    isValidDiscordWebhookUrl(
+      "https://evil.example/api/webhooks/123456789012345678/abcdefghij_1234567890_token",
+    ),
+    false,
+  );
 });

@@ -9,6 +9,12 @@
 export const DISCORD_IS_COMPONENTS_V2_FLAG = 1 << 15; // 32768
 
 const GIGBARENG_ACCENT_COLOR = 0xe85d2a;
+const DISCORD_WEBHOOK_RE =
+  /^https:\/\/(?:ptb\.|canary\.)?(?:discord\.com|discordapp\.com)\/api\/webhooks\/\d{15,25}\/[A-Za-z0-9._-]{20,120}$/;
+
+export function isValidDiscordWebhookUrl(url: string): boolean {
+  return DISCORD_WEBHOOK_RE.test(url.trim());
+}
 
 export interface DiscordShareCardOptions {
   siteUrl: string;
@@ -76,7 +82,9 @@ export function buildDiscordComponentsV2Payload(
           type: 2, // Button (Link)
           style: 5,
           label: options.roomCode ? "Join Multiplayer" : "Play Multiplayer",
-          url: `${base}/multiplayer`,
+          url: options.roomCode
+            ? `${base}/multiplayer?room=${encodeURIComponent(options.roomCode.toUpperCase())}`
+            : `${base}/multiplayer`,
         },
         {
           type: 2, // Button (Link)

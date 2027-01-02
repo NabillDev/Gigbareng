@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import { MultiplayerTierModal } from "@/components/MultiplayerTierModal";
 import { ResultsView } from "@/components/ResultsView";
+import { TouchPads } from "@/components/TouchPads";
 import { NoteHighwayController } from "@/game/highway";
 import { BandAudioEngine } from "@/lib/audioEngine";
 import {
@@ -19,7 +20,18 @@ import {
   formatKeyLabel,
   loadKeyBindings,
 } from "@/lib/keybindings";
-import type { JudgmentEvent } from "@/lib/performance";
+import {
+  analyzePerformance,
+  type JudgmentEvent,
+  summarizeBreakdownForWire,
+} from "@/lib/performance";
+import { recordPersonalBest } from "@/lib/personalBest";
+import {
+  loadPlayerPreferences,
+  type PlayerPreferences,
+  savePlayerPreferences,
+  SCROLL_SPEEDS,
+} from "@/lib/preferences";
 import type {
   LiveScorePayload,
   RoomActionResult,
@@ -63,6 +75,8 @@ const INITIAL_HUD: HudSnapshot = {
   progress: 0,
 };
 
+const DISCORD_WEBHOOK_STORAGE_KEY = "bandroom:discordWebhook";
+
 function formatClock(ms: number): string {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(totalSec / 60);
@@ -104,12 +118,28 @@ export default function MultiplayerPage() {
   });
   const [loadedSongId, setLoadedSongId] = useState<string | null>(null);
   const [deviceOffsetMs, setDeviceOffsetMs] = useState(0);
+  const [prefs, setPrefs] = useState<PlayerPreferences>({
+    scrollSpeed: 1,
+    masterVolume: 1,
+    vocalsVolume: 1,
+  });
+  const prefsRef = useRef<PlayerPreferences>(prefs);
+  prefsRef.current = prefs;
   const [keyBindings, setKeyBindings] = useState<KeyBindings>(() =>
     cloneDefaultKeyBindings(),
   );
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [serverWebhookConfigured, setServerWebhookConfigured] = useState<boolean | null>(
+    null,
+  );
+  const [discordWebhook, setDiscordWebhook] = useState("");
+  const [showDiscordPrompt, setShowDiscordPrompt] = useState(false);
+  const [discordShareState, setDiscordShareState] = useState<
+    "idle" | "sending" | "sent" | "error"
+  >("idle");
+  const [discordShareMsg, setDiscordShareMsg] = useState<string | null>(null);
   const [waitingResults, setWaitingResults] = useState(false);
   const [showTierModal, setShowTierModal] = useState(false);
   const [lastJudgmentLog, setLastJudgmentLog] = useState<JudgmentEvent[]>([]);
@@ -135,7 +165,10 @@ export default function MultiplayerPage() {
 
   const ensureAudio = useCallback(() => {
     if (!audioRef.current) {
-      audioRef.current = new BandAudioEngine();
+      const audio = new BandAudioEngine();
+      audio.setMasterVolume(prefsRef.current.masterVolume);
+      audio.setVocalsVolume(prefsRef.current.vocalsVolume);
+      audioRef.current = audio;
     }
     return audioRef.current;
   }, []);
@@ -199,6 +232,7 @@ export default function MultiplayerPage() {
         songOffsetMs: loadedSong.meta.offsetMs,
         deviceOffsetMs: offset,
         bpm: loadedSong.meta.bpm,
+        scrollSpeed: prefsRef.current.scrollSpeed,
         status: "ready",
       });
 
@@ -212,6 +246,8 @@ export default function MultiplayerPage() {
       }
 
       try {
+        audio.setMasterVolume(prefsRef.current.masterVolume);
+        audio.setVocalsVolume(prefsRef.current.vocalsVolume);
         const ctx = await audio.resume();
         const estimatedServerNowMs = performance.now() + clockOffsetRef.current;
         const deltaSec = (startAtServerMs - estimatedServerNowMs) / 1000;
@@ -241,6 +277,22 @@ export default function MultiplayerPage() {
   useEffect(() => {
     setDeviceOffsetMs(loadAudioOffsetMs());
     setKeyBindings(loadKeyBindings());
+    const savedPrefs = loadPlayerPreferences();
+    setPrefs(savedPrefs);
+    try {
+      const savedHook = window.localStorage.getItem(DISCORD_WEBHOOK_STORAGE_KEY) ?? "";
+      if (savedHook) setDiscordWebhook(savedHook);
+    } catch {
+      // Ignore storage restrictions
+    }
+    void fetch("/api/discord/share")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { serverWebhookConfigured?: boolean } | null) => {
+        if (data && typeof data.serverWebhookConfigured === "boolean") {
+          setServerWebhookConfigured(data.serverWebhookConfigured);
+        }
+      })
+      .catch(() => {});
 
     const roomParam = new URLSearchParams(window.location.search).get("room");
     if (roomParam) {
@@ -295,6 +347,16 @@ export default function MultiplayerPage() {
       if (nextRoom.phase === "results" && prevPhase !== "results") {
         setLastJudgmentLog(lastJudgmentLogRef.current);
         setShowTierModal(true);
+        const myRow = nextRoom.results?.find(
+          (r) =>
+            r.role !== "bot" &&
+            !r.isBotTakeover &&
+            r.playerId &&
+            r.playerId === myIdRef.current,
+        );
+        if (myRow) {
+          recordPersonalBest(nextRoom.songId, myRow.part, myRow.score, myRow.accuracy);
+        }
       } else if (nextRoom.phase !== "results") {
         setShowTierModal(false);
       }
@@ -383,6 +445,12 @@ export default function MultiplayerPage() {
         setLastJudgmentLog(log);
         setHud(snapshot);
         setWaitingResults(true);
+        const durMs =
+          loadedSongRef.current?.meta.durationMs || snapshot.durationMs || 1000;
+        const breakdown =
+          log.length > 0
+            ? summarizeBreakdownForWire(analyzePerformance(log, durMs, 10))
+            : undefined;
         const payload: LiveScorePayload = {
           score: snapshot.score,
           combo: snapshot.combo,
@@ -393,6 +461,7 @@ export default function MultiplayerPage() {
           miss: snapshot.miss,
           accuracy: snapshot.accuracy,
           isMuted: false,
+          breakdown,
         };
         socketRef.current?.emit("game:finish", payload);
       },
@@ -519,6 +588,68 @@ export default function MultiplayerPage() {
     setRoom(null);
     setErrorMsg(null);
     setWaitingResults(false);
+    setDiscordShareState("idle");
+    setDiscordShareMsg(null);
+    setShowDiscordPrompt(false);
+  };
+
+  const updatePrefs = (patch: Partial<PlayerPreferences>) => {
+    setPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      savePlayerPreferences(next);
+      audioRef.current?.setMasterVolume(next.masterVolume);
+      audioRef.current?.setVocalsVolume(next.vocalsVolume);
+      highwayRef.current?.setScrollSpeed(next.scrollSpeed);
+      return next;
+    });
+  };
+
+  const submitDiscordShare = async (explicitUrl?: string) => {
+    if (!room) return;
+    const hookToUse = (explicitUrl ?? discordWebhook).trim();
+    if (!serverWebhookConfigured && !hookToUse) {
+      setShowDiscordPrompt(true);
+      setDiscordShareState("idle");
+      setDiscordShareMsg(null);
+      return;
+    }
+    setDiscordShareState("sending");
+    setDiscordShareMsg(null);
+    try {
+      const res = await fetch("/api/discord/share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomCode: room.code,
+          songTitle: currentSong?.title ?? room.songId,
+          parts: currentSong?.parts ?? [],
+          siteUrl: window.location.origin,
+          webhookUrl: serverWebhookConfigured ? undefined : hookToUse,
+        }),
+      });
+      const data = (await res.json().catch(() => null)) as
+        | { ok?: boolean; error?: string }
+        | null;
+      if (!res.ok || !data?.ok) {
+        setDiscordShareState("error");
+        setDiscordShareMsg(data?.error ?? "Failed to post Discord invite.");
+        if (!serverWebhookConfigured) setShowDiscordPrompt(true);
+        return;
+      }
+      if (hookToUse) {
+        try {
+          window.localStorage.setItem(DISCORD_WEBHOOK_STORAGE_KEY, hookToUse);
+        } catch {
+          // Ignore storage restrictions
+        }
+      }
+      setDiscordShareState("sent");
+      setDiscordShareMsg("Posted room invite to Discord.");
+      setShowDiscordPrompt(false);
+    } catch {
+      setDiscordShareState("error");
+      setDiscordShareMsg("Network error posting Discord invite.");
+    }
   };
 
   const handleCopyCode = async () => {
@@ -722,6 +853,18 @@ export default function MultiplayerPage() {
               <button
                 type="button"
                 className="btn btn-secondary"
+                disabled={discordShareState === "sending"}
+                onClick={() => void submitDiscordShare()}
+              >
+                {discordShareState === "sending"
+                  ? "Sharing..."
+                  : discordShareState === "sent"
+                    ? "Shared to Discord"
+                    : "Share to Discord"}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
                 onClick={() => void handleResyncClock()}
               >
                 Sync Clock
@@ -735,6 +878,62 @@ export default function MultiplayerPage() {
               </button>
             </div>
           </section>
+
+          {discordShareMsg && (
+            <div
+              className={`state-banner ${
+                discordShareState === "error" ? "state-banner-error" : ""
+              }`}
+              role={discordShareState === "error" ? "alert" : "status"}
+              aria-live="polite"
+            >
+              {discordShareMsg}
+            </div>
+          )}
+
+          {showDiscordPrompt && !serverWebhookConfigured && (
+            <form
+              className="cal-panel discord-share-box"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void submitDiscordShare(discordWebhook);
+              }}
+            >
+              <div className="panel-head-row">
+                <div>
+                  <h2>Discord Webhook URL</h2>
+                  <p className="part-note">
+                    Paste a channel webhook once to post the room invite directly to Discord.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-compact"
+                  onClick={() => setShowDiscordPrompt(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+              <div className="discord-share-row">
+                <input
+                  type="url"
+                  className="text-input"
+                  placeholder="https://discord.com/api/webhooks/..."
+                  value={discordWebhook}
+                  onChange={(e) => setDiscordWebhook(e.target.value)}
+                  aria-label="Discord Webhook URL"
+                  required
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={discordShareState === "sending" || !discordWebhook.trim()}
+                >
+                  {discordShareState === "sending" ? "Sending..." : "Post Invite"}
+                </button>
+              </div>
+            </form>
+          )}
 
           {errorMsg && (
             <div className="state-banner state-banner-error" role="alert">
@@ -855,6 +1054,64 @@ export default function MultiplayerPage() {
                   {diff}
                 </button>
               ))}
+            </div>
+          </section>
+
+          <section className="cal-panel">
+            <h2>Playback &amp; sound</h2>
+            <div className="prefs-grid">
+              <div>
+                <span className="section-label" id="mp-lobby-speed-label">
+                  Scroll speed
+                </span>
+                <div className="speed-row" role="group" aria-labelledby="mp-lobby-speed-label">
+                  {SCROLL_SPEEDS.map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className="part-btn diff-btn"
+                      aria-pressed={prefs.scrollSpeed === spd}
+                      onClick={() => updatePrefs({ scrollSpeed: spd })}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="vol-grid">
+                <label className="vol-row">
+                  <span className="section-label">
+                    Master <span className="mono tabular">{Math.round(prefs.masterVolume * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(prefs.masterVolume * 100)}
+                    onChange={(e) =>
+                      updatePrefs({ masterVolume: Number(e.target.value) / 100 })
+                    }
+                  />
+                </label>
+                {currentSong?.hasVocals && (
+                  <label className="vol-row">
+                    <span className="section-label">
+                      Vocals <span className="mono tabular">{Math.round(prefs.vocalsVolume * 100)}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(prefs.vocalsVolume * 100)}
+                      onChange={(e) =>
+                        updatePrefs({ vocalsVolume: Number(e.target.value) / 100 })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
             </div>
           </section>
 
@@ -1007,6 +1264,61 @@ export default function MultiplayerPage() {
               </div>
             </section>
 
+            <div className="prefs-grid">
+              <div>
+                <span className="section-label" id="mp-live-speed-label">
+                  Scroll speed
+                </span>
+                <div className="speed-row" role="group" aria-labelledby="mp-live-speed-label">
+                  {SCROLL_SPEEDS.map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      className="part-btn diff-btn"
+                      aria-pressed={prefs.scrollSpeed === spd}
+                      onClick={() => updatePrefs({ scrollSpeed: spd })}
+                    >
+                      {spd}x
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="vol-grid">
+                <label className="vol-row">
+                  <span className="section-label">
+                    Master <span className="mono tabular">{Math.round(prefs.masterVolume * 100)}%</span>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={Math.round(prefs.masterVolume * 100)}
+                    onChange={(e) =>
+                      updatePrefs({ masterVolume: Number(e.target.value) / 100 })
+                    }
+                  />
+                </label>
+                {currentSong?.hasVocals && (
+                  <label className="vol-row">
+                    <span className="section-label">
+                      Vocals <span className="mono tabular">{Math.round(prefs.vocalsVolume * 100)}%</span>
+                    </span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={Math.round(prefs.vocalsVolume * 100)}
+                      onChange={(e) =>
+                        updatePrefs({ vocalsVolume: Number(e.target.value) / 100 })
+                      }
+                    />
+                  </label>
+                )}
+              </div>
+            </div>
+
             <button
               type="button"
               className="btn btn-secondary"
@@ -1064,6 +1376,15 @@ export default function MultiplayerPage() {
                 </div>
               )}
             </div>
+            {me?.part && (
+              <TouchPads
+                layout={getControlLayoutForPart(me.part)}
+                bindings={keyBindings[getControlLayoutForPart(me.part)]}
+                disabled={waitingResults}
+                onPressLane={(lane) => highwayRef.current?.pressLane(lane)}
+                onReleaseLane={(lane) => highwayRef.current?.releaseLane(lane)}
+              />
+            )}
           </section>
         </main>
       )}
